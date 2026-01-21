@@ -1,50 +1,80 @@
 export const GameConfig = {
-    // Canvas & Grid
-    TILE_SIZE: 64,
-    GRID_OFFSET_X: 20,
-    GRID_OFFSET_Y: 130, // Header space
+    // Design Resolution
+    DESIGN_WIDTH: 750,
+    DESIGN_HEIGHT: 1334,
 
-    // Colors (Geometric Minimalist)
+    // Canvas & Grid (Adapted for 750px width)
+    TILE_SIZE: 100,
+    GRID_OFFSET_X: 75, // (750 - 6 * 100) / 2
+    GRID_OFFSET_Y: 200,
+
+    // UI Layout Constants
+    UI: {
+        HEADER_HEIGHT: 140, // Increased for safe area
+        BOTTOM_AREA_HEIGHT: 500, // Bottom area for controls
+        MARGIN: 30,
+        DICE_SIZE: 100,
+        DICE_GAP: 24,
+        SLOT_WIDTH: 160,
+        SLOT_HEIGHT: 100,
+        SLOT_GAP: 20,
+        BUTTON_WIDTH: 260,
+        BUTTON_HEIGHT: 80
+    },
+
+    // Colors (Wuxia / Ink Wash Style)
     COLORS: {
-        BACKGROUND: '#f0f0f0',
-        GRID_LINE: '#cccccc',
-        GRID_BG: '#ffffff',
+        BACKGROUND: '#f4f1ea', // Rice paper / Parchment
 
-        PLAYER: '#3498db',
-        PLAYER_HP: '#2ecc71',
+        // Grid
+        GRID_LINE: 'rgba(60, 60, 60, 0.1)', // Faint ink
+        GRID_BG: 'transparent',
 
-        MONSTER: '#e74c3c',
-        MONSTER_RANGE: 'rgba(231, 76, 60, 0.2)',
+        // Entities
+        PLAYER: '#2c3e50', // Ink Black (representing the hero)
+        PLAYER_TOKEN_BG: '#ffffff',
+        PLAYER_HP: '#c0392b', // Blood/Seal Red
 
-        WALL: '#7f8c8d',
-        EXIT: '#27ae60',
+        MONSTER: '#8e44ad', // Purple/Dark styling for monsters, distinct from player
+        MONSTER_TOKEN_BG: '#fdfefe',
 
-        HIGHLIGHT_MOVE: 'rgba(52, 152, 219, 0.3)',
-        HIGHLIGHT_DANGER: 'rgba(231, 76, 60, 0.5)',
+        // Environment
+        WALL: '#7f8c8d', // Ink wash gray stone
+        EXIT: '#27ae60', // Bamboo Green
 
-        UI_PANEL: '#ffffff',
-        UI_BORDER: '#d0d0d0',
-        UI_SLOT: '#f7f7f7',
-        UI_DICE: '#2c3e50',
-        UI_DICE_TEXT: '#ffffff',
-        UI_BUTTON: '#95a5a6',
-        UI_BUTTON_TEXT: '#ffffff',
+        // UI
+        UI_PANEL: '#fdfbf7', // Light parchment
+        UI_BORDER: '#5d4037', // Wood/Dark Brown
+        UI_SLOT: 'rgba(93, 64, 55, 0.1)', // Faint wood tint
 
-        TEXT: '#2c3e50'
+        UI_DICE_BG: '#ecf0f1', // Bone/Jade white
+        UI_DICE_INK: '#2c3e50', // Ink text on dice
+        UI_DICE_SELECTED: '#f1c40f', // Gold highlight
+
+        // Interactables
+        UI_BUTTON: '#34495e',
+        UI_BUTTON_TEXT: '#f1c40f', // Gold text on dark button
+
+        TEXT: '#2c3e50', // Ink
+        TEXT_LIGHT: '#7f8c8d'
     },
 
     // Text Localization (CN)
     TEXT: {
-        HP: '阳气',
-        LEVEL: '画境',
-        FOOTWORK: '身法',
-        SUBJUGATION: '伏魔',
-        GOLDEN_BELL: '金钟',
-        RANGE: '飞符',
-        BEGIN: '入画',
+        HP: 'HP',
+        LEVEL: '层数',
+        FOOTWORK: '移动',
+        SUBJUGATION: '攻击',
+        GOLDEN_BELL: '防御',
+        RANGE: '射程',
+        BEGIN: '回合开始',
         END_TURN: '结束回合',
-        GAME_OVER: '胜败乃兵家常事',
+        GAME_OVER: '游戏结束',
         VICTORY: '大捷！',
-        PREDICT_DAMAGE: '预计伤害'
+        PREDICT_DAMAGE: '预伤',
+        // Modal Text
+        BETWEEN_LEVEL_TITLE: '休整',
+        HEAL: '回复(满血)',
+        UPGRADE: '升级(+移动)'
     }
 };

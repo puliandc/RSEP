@@ -37,8 +37,15 @@ export class InputManager {
 
     getGridFromScreen(screenX, screenY) {
         const offset = this.getCanvasOffset();
-        const x = screenX - offset.left;
-        const y = screenY - offset.top;
+        let x = screenX - offset.left;
+        let y = screenY - offset.top;
+
+        // Transform to virtual coordinates if available
+        if (this.game && typeof this.game.transformToVirtual === 'function') {
+            const virtual = this.game.transformToVirtual(x, y);
+            x = virtual.x;
+            y = virtual.y;
+        }
 
         const gx = Math.floor((x - GameConfig.GRID_OFFSET_X) / GameConfig.TILE_SIZE);
         const gy = Math.floor((y - GameConfig.GRID_OFFSET_Y) / GameConfig.TILE_SIZE);
@@ -72,14 +79,31 @@ export class InputManager {
     }
 
     processPointer(type, x, y) {
+        // Adjust for canvas offset first
+        const offset = this.getCanvasOffset();
+        let localX = x - offset.left;
+        let localY = y - offset.top;
+
+        // Transform to virtual coordinates for UI hit testing
+        if (this.game && typeof this.game.transformToVirtual === 'function') {
+            const virtual = this.game.transformToVirtual(localX, localY);
+            localX = virtual.x;
+            localY = virtual.y;
+        }
+
         const isDragging = this.game && this.game.gameState && this.game.gameState.ui && this.game.gameState.ui.draggingDiceId;
 
         if (type === 'touchstart' || type === 'mousedown') {
             if (this.game && typeof this.game.onPointerDown === 'function') {
-                const handled = this.game.onPointerDown(x, y);
+                const handled = this.game.onPointerDown(localX, localY);
                 if (handled) return;
             }
 
+            // For grid, we used getGridFromScreen which handles transform internally.
+            // But since we already have localX/localY (virtual), we can just compute grid directly?
+            // Safer to use getGridFromScreen with original screen coords to avoid double transform issues if logic changes.
+            // But wait, getGridFromScreen calculates relative to canvas offset.
+            // Let's rely on getGridFromScreen for tile clicks to be consistent.
             const gridPos = this.getGridFromScreen(x, y);
             this.game.handleTileClick(gridPos.x, gridPos.y);
             return;
@@ -87,14 +111,14 @@ export class InputManager {
 
         if ((type === 'touchmove' || type === 'mousemove') && isDragging) {
             if (this.game && typeof this.game.onPointerMove === 'function') {
-                this.game.onPointerMove(x, y);
+                this.game.onPointerMove(localX, localY);
             }
             return;
         }
 
         if ((type === 'touchend' || type === 'mouseup') && isDragging) {
             if (this.game && typeof this.game.onPointerUp === 'function') {
-                this.game.onPointerUp(x, y);
+                this.game.onPointerUp(localX, localY);
             }
             return;
         }

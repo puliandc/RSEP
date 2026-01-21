@@ -103,9 +103,13 @@ export class TurnSystem {
     getMoveCost(fromX, fromY, toX, toY) {
         const dx = Math.abs(toX - fromX);
         const dy = Math.abs(toY - fromY);
-        if (dx === 1 && dy === 0) return 2;
-        if (dx === 0 && dy === 1) return 2;
+        if (dx === 0 && dy === 0) return 0;
+        if (dx > 1 || dy > 1) return Infinity; // Only adjacent moves allowed for one step
+
+        // Orthogonal = 2, Diagonal = 3
+        if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) return 2;
         if (dx === 1 && dy === 1) return 3;
+
         return Infinity;
     }
 
@@ -116,23 +120,32 @@ export class TurnSystem {
         return false;
     }
 
-    hasLineOfSight(ax, ay, bx, by) {
-        const dx = bx - ax;
-        const dy = by - ay;
-        const stepX = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
-        const stepY = dy === 0 ? 0 : (dy > 0 ? 1 : -1);
+    // Brensenham-like line check for Grid
+    hasLineOfSight(x0, y0, x1, y1) {
+        let dx = Math.abs(x1 - x0);
+        let dy = Math.abs(y1 - y0);
+        let sx = (x0 < x1) ? 1 : -1;
+        let sy = (y0 < y1) ? 1 : -1;
+        let err = dx - dy;
 
-        if (stepX !== 0 && stepY !== 0) return false;
+        let x = x0;
+        let y = y0;
 
-        let x = ax;
-        let y = ay;
-        while (x !== bx || y !== by) {
-            x += stepX;
-            y += stepY;
-            if (x === bx && y === by) break;
-            if (this.state.walls.some(w => w.x === x && w.y === y)) return false;
+        while (true) {
+            if (x === x1 && y === y1) break;
+
+            // Check blockage (ignoring start/end for simplicity, but walls block)
+            // But detailed wall check: if we hit a wall mid-path, it's blocked.
+            // Note: Start tile is trivially clear (player is there).
+
+            if (x !== x0 || y !== y0) { // Don't check start
+                if (this.state.walls.some(w => w.x === x && w.y === y)) return false;
+            }
+
+            let e2 = 2 * err;
+            if (e2 > -dy) { err -= dy; x += sx; }
+            if (e2 < dx) { err += dx; y += sy; }
         }
-
         return true;
     }
 
@@ -142,7 +155,13 @@ export class TurnSystem {
 
         return this.state.monsters.filter(m => {
             if (m.hp <= 0) return false;
-            const dist = Math.abs(m.x - p.x) + Math.abs(m.y - p.y);
+            // Chebyshev distance for grid range usually, or Manhattan? 
+            // GDD says "Range" usually implies radius. In grids often Chebyshev (King's move).
+            // Let's stick to Chebyshev (max(dx, dy)) for "Range 1" meaning adjacent including diagonal?
+            // "Straight or Diagonal" movement implies Chebyshev connectivity.
+            // BUT "One Card Dungeon" uses Manhattan for movement range usually? No, it uses energy.
+            // Let's assume Range represents "number of tiles away in any direction", so Chebyshev.
+            const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
             if (dist > range) return false;
             return this.hasLineOfSight(p.x, p.y, m.x, m.y);
         });
@@ -154,14 +173,27 @@ export class TurnSystem {
         const monster = this.state.monsters.find(m => m.id === monsterId);
         if (!monster || monster.hp <= 0) return false;
 
-        const inRange = this.getMonstersInRange().some(m => m.id === monsterId);
-        if (!inRange) return false;
+        // Verify Range & LOS
+        const p = this.state.player;
+        const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
+        if (dist > this.state.turn.range) return false; // Out of range
+        if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) return false; // No LOS
 
+        // Cost = Monster Defense
         const cost = Math.max(0, monster.defense);
-        if (this.state.turn.subjugationRemaining < cost) return false;
+        // If monster has 0 defense, cost is 0? Usually min 1? 
+        // GDD says "Spend points equal to defense". If Def 0, it's free? 
+        // Let's assume standard is spend whatever Def is. If Def is 0, weak monsters die easily.
+        // But usually "Attack" stat is spent.
+
+        if (this.state.turn.subjugationRemaining < cost) {
+            console.log("Not enough Attack points");
+            return false;
+        }
 
         this.spendSubjugation(cost);
         monster.hp = Math.max(0, monster.hp - 1);
+        console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
         return true;
     }
 
@@ -170,10 +202,21 @@ export class TurnSystem {
 
         this.state.phase = 'monster_move';
         this.executeMonsterMovement();
+
+        // Small delay between move and attack for visual clarity? 
+        // For synchronous system, just proceed.
+
         this.state.phase = 'monster_attack';
         this.executeMonsterAttack();
 
-        this.startTurn();
+        // Check Player Death
+        if (this.state.player.hp <= 0) {
+            console.log("Player Died!");
+            // Indicate Game Over state?
+            // For now just start next turn or let UI handle it.
+        } else {
+            this.startTurn();
+        }
         return true;
     }
 
@@ -183,11 +226,26 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            const range = monster.range;
-            const dist = Math.abs(monster.x - player.x) + Math.abs(monster.y - player.y);
-            if (dist <= range) continue;
+            const distToPlayer = Math.max(Math.abs(monster.x - player.x), Math.abs(monster.y - player.y));
+            const hasLOS = this.hasLineOfSight(monster.x, monster.y, player.x, player.y);
+
+            // AI Logic:
+            // 1. If can attack (Range >= dist && LOS), do not move? 
+            //    Or try to move to "Max Range" (Kite)?
+            //    GDD says: "Priority: Move to Max Range position (Kite)".
+
+            // If already at good range/LOS, maybe stay?
+            // But if we can improve position (e.g. get to exactly max range), move.
+
+            // Simple approach: Generate all reachable tiles (cost <= 3? NO, Monster speed is same as player?
+            // GDD: "Move cost same as player (2/3)". Monsters usually have 1 action of movement?
+            // Let's assume they have limited movement "points" or just "Move 1 tile"?
+            // GDD: "Move consumption same as player". This implies they have a 'speed' stat?
+            // Usually monsters move 1 tile (taking best 2 or 3 cost path?).
+            // Let's assume they move 1 step per turn for simplicity unless specified "Fast".
 
             const candidates = [
+                { x: monster.x, y: monster.y, cost: 0 }, // Stay
                 { x: monster.x + 1, y: monster.y, cost: 2 },
                 { x: monster.x - 1, y: monster.y, cost: 2 },
                 { x: monster.x, y: monster.y + 1, cost: 2 },
@@ -196,18 +254,43 @@ export class TurnSystem {
                 { x: monster.x + 1, y: monster.y - 1, cost: 3 },
                 { x: monster.x - 1, y: monster.y + 1, cost: 3 },
                 { x: monster.x - 1, y: monster.y - 1, cost: 3 }
-            ].filter(p => !this.isBlocked(p.x, p.y));
+            ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === monster.x && p.y === monster.y));
 
-            candidates.sort((a, b) => {
-                const da = Math.abs(a.x - player.x) + Math.abs(a.y - player.y);
-                const db = Math.abs(b.x - player.x) + Math.abs(b.y - player.y);
-                if (da !== db) return da - db;
-                return a.cost - b.cost;
-            });
+            // Evaluate candidates
+            // Score = Distance preference + LOS preference
+            // Goal: Distance == Monster.Range
 
-            if (candidates.length > 0) {
-                monster.x = candidates[0].x;
-                monster.y = candidates[0].y;
+            let bestMove = null;
+            let bestScore = -Infinity;
+
+            for (const tile of candidates) {
+                const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
+                const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
+
+                let score = 0;
+
+                // 1. Must have LOS if possible
+                if (los) score += 1000;
+
+                // 2. Ideal distance is Range
+                // Penalty for being too close or too far
+                const diff = Math.abs(d - monster.range);
+                score -= diff * 10;
+
+                // 3. If cannot get LOS, just get closer
+                if (!los) {
+                    score -= d * 5; // Penalty for distance
+                }
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMove = tile;
+                }
+            }
+
+            if (bestMove) {
+                monster.x = bestMove.x;
+                monster.y = bestMove.y;
             }
         }
     }
@@ -219,17 +302,21 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            const dist = Math.abs(monster.x - player.x) + Math.abs(monster.y - player.y);
+            const dist = Math.max(Math.abs(monster.x - player.x), Math.abs(monster.y - player.y));
             if (dist > monster.range) continue;
             if (!this.hasLineOfSight(monster.x, monster.y, player.x, player.y)) continue;
 
             totalAttack += monster.attack;
         }
 
-        const def = Math.max(1, this.state.turn.goldenBellTotal);
-        const damage = Math.floor(totalAttack / def);
-        if (damage <= 0) return;
+        if (totalAttack > 0) {
+            const def = Math.max(1, this.state.turn.goldenBellTotal); // Avoid div by 0
+            const damage = Math.floor(totalAttack / def);
+            console.log(`Monster Attack! Total: ${totalAttack}, Def: ${def}, Dmg: ${damage}`);
 
-        this.state.player.hp = Math.max(0, this.state.player.hp - damage);
+            if (damage > 0) {
+                this.state.player.hp = Math.max(0, this.state.player.hp - damage);
+            }
+        }
     }
 }

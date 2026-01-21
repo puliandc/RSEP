@@ -45,6 +45,9 @@ export default class Main {
         this.renderer = new Renderer(this.canvas, this.gameState);
         this.inputManager = new InputManager(this.canvas, this);
 
+        this.viewport = { scale: 1, offsetX: 0, offsetY: 0 };
+        this.updateViewport();
+
         this.drag = {
             dieId: null,
             startX: 0,
@@ -64,7 +67,7 @@ export default class Main {
         this.gameState.levelIndex = levelData.id;
         this.gameState.grid = levelData.gridSize;
         this.gameState.walls = [...levelData.walls];
-        this.gameState.monsters = levelData.monsters.map(m => ({ ...m }));
+        this.gameState.monsters = levelData.monsters.map(m => ({ ...m, maxHp: m.hp }));
         this.gameState.player.x = levelData.playerStart.x;
         this.gameState.player.y = levelData.playerStart.y;
         this.gameState.exit = levelData.exitPosition;
@@ -73,9 +76,31 @@ export default class Main {
     }
 
     start() {
+        this.updateViewport();
         this.turnSystem.startTurn();
         this.updateUiLayout();
         this.loop();
+    }
+
+    updateViewport() {
+        const size = this.getLogicalSize();
+        const designW = GameConfig.DESIGN_WIDTH;
+        const designH = GameConfig.DESIGN_HEIGHT;
+
+        // SHOW_ALL strategy: fit design into screen, centered
+        const scale = Math.min(size.width / designW, size.height / designH);
+
+        const offsetX = (size.width - designW * scale) / 2;
+        const offsetY = (size.height - designH * scale) / 2;
+
+        this.viewport = { scale, offsetX, offsetY };
+        this.renderer.viewport = this.viewport; // Sync to renderer
+    }
+
+    transformToVirtual(screenX, screenY) {
+        const x = (screenX - this.viewport.offsetX) / this.viewport.scale;
+        const y = (screenY - this.viewport.offsetY) / this.viewport.scale;
+        return { x, y };
     }
 
     resolveRequestAnimationFrame() {
@@ -93,6 +118,8 @@ export default class Main {
     }
 
     loop() {
+        // Ensure viewport is up to date (handling resizes)
+        this.updateViewport();
         this.updateUiLayout();
         this.renderer.render();
 
@@ -110,31 +137,48 @@ export default class Main {
     }
 
     updateUiLayout() {
-        const size = this.getLogicalSize();
-        const margin = 16;
-        const top = margin;
+        // Use Design Resolution for layout
+        const width = GameConfig.DESIGN_WIDTH;
+        const height = GameConfig.DESIGN_HEIGHT;
 
-        const headerH = 90;
-        const diceSize = 44;
-        const diceGap = 10;
-        const slotW = 90;
-        const slotH = 44;
-        const slotGap = 10;
+        const ui = GameConfig.UI;
+        const margin = ui.MARGIN;
 
+        const headerX = margin;
+        const headerY = margin + 40; // Add top safety margin
+        const headerW = width - margin * 2;
+        const headerH = ui.HEADER_HEIGHT;
+
+        // Bottom Safe Area: Ensure controls are above bottom edge
+        const bottomSafeMargin = 60;
+        const bottomAreaH = ui.BOTTOM_AREA_HEIGHT;
+        const bottomY = height - bottomAreaH - bottomSafeMargin;
+
+        const diceRowY = bottomY;
+        const diceSize = ui.DICE_SIZE;
+        const diceGap = ui.DICE_GAP;
         const diceRowW = diceSize * 3 + diceGap * 2;
-        const diceRowX = margin;
-        const diceRowY = top + 40;
+        const diceRowX = Math.floor((width - diceRowW) / 2);
 
-        const slotsX = diceRowX + diceRowW + 20;
-        const slotsY = diceRowY;
+        const slotRowY = diceRowY + diceSize + 30;
+        const slotW = ui.SLOT_WIDTH;
+        const slotH = ui.SLOT_HEIGHT;
+        const slotGap = ui.SLOT_GAP;
+        const slotsRowW = slotW * 3 + slotGap * 2;
+        const slotsX = Math.floor((width - slotsRowW) / 2);
 
-        const betweenPanelW = Math.min(340, size.width - margin * 2);
-        const betweenPanelH = 120;
-        const betweenPanelX = Math.floor((size.width - betweenPanelW) / 2);
-        const betweenPanelY = Math.floor((size.height - betweenPanelH) / 2);
+        const buttonW = ui.BUTTON_WIDTH;
+        const buttonH = ui.BUTTON_HEIGHT;
+        const buttonX = Math.floor((width - buttonW) / 2);
+        const buttonY = slotRowY + slotH + 30;
+
+        const betweenPanelW = Math.min(600, width - margin * 2);
+        const betweenPanelH = 300;
+        const betweenPanelX = Math.floor((width - betweenPanelW) / 2);
+        const betweenPanelY = Math.floor((height - betweenPanelH) / 2);
 
         this.gameState.ui.layout = {
-            header: { x: margin, y: top, w: size.width - margin * 2, h: headerH },
+            header: { x: headerX, y: headerY, w: headerW, h: headerH },
             diceArea: { x: diceRowX, y: diceRowY, w: diceRowW, h: diceSize },
             dice: {
                 d1: { x: diceRowX, y: diceRowY, w: diceSize, h: diceSize },
@@ -142,15 +186,15 @@ export default class Main {
                 d3: { x: diceRowX + (diceSize + diceGap) * 2, y: diceRowY, w: diceSize, h: diceSize }
             },
             slots: {
-                footwork: { x: slotsX, y: slotsY, w: slotW, h: slotH },
-                subjugation: { x: slotsX + slotW + slotGap, y: slotsY, w: slotW, h: slotH },
-                goldenBell: { x: slotsX + (slotW + slotGap) * 2, y: slotsY, w: slotW, h: slotH }
+                footwork: { x: slotsX, y: slotRowY, w: slotW, h: slotH },
+                subjugation: { x: slotsX + slotW + slotGap, y: slotRowY, w: slotW, h: slotH },
+                goldenBell: { x: slotsX + (slotW + slotGap) * 2, y: slotRowY, w: slotW, h: slotH }
             },
-            primaryButton: { x: size.width - margin - 120, y: top + headerH - 44, w: 120, h: 36 },
+            primaryButton: { x: buttonX, y: buttonY, w: buttonW, h: buttonH },
             betweenLevels: {
                 panel: { x: betweenPanelX, y: betweenPanelY, w: betweenPanelW, h: betweenPanelH },
-                heal: { x: betweenPanelX + 20, y: betweenPanelY + 60, w: 130, h: 40 },
-                growth: { x: betweenPanelX + betweenPanelW - 20 - 130, y: betweenPanelY + 60, w: 130, h: 40 }
+                heal: { x: betweenPanelX + 40, y: betweenPanelY + 180, w: 200, h: 80 },
+                growth: { x: betweenPanelX + betweenPanelW - 40 - 200, y: betweenPanelY + 180, w: 200, h: 80 }
             }
         };
     }
