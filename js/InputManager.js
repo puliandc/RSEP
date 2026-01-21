@@ -14,9 +14,15 @@ export class InputManager {
 
         if (addListener) {
             addListener('touchstart', this._boundHandleTouch);
+            addListener('touchmove', this._boundHandleTouch);
+            addListener('touchend', this._boundHandleTouch);
             addListener('mousedown', this._boundHandleClick);
+            addListener('mousemove', this._boundHandleClick);
+            addListener('mouseup', this._boundHandleClick);
         } else if (typeof wx !== 'undefined' && typeof wx.onTouchStart === 'function') {
             wx.onTouchStart(this._boundHandleTouch);
+            if (typeof wx.onTouchMove === 'function') wx.onTouchMove(this._boundHandleTouch);
+            if (typeof wx.onTouchEnd === 'function') wx.onTouchEnd(this._boundHandleTouch);
         }
     }
 
@@ -43,41 +49,54 @@ export class InputManager {
     handleTouch(e) {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
-        const touch = e && e.touches && e.touches[0] ? e.touches[0] : null;
+        const type = e && e.type ? e.type : 'touchstart';
+        const touch = e && e.touches && e.touches[0] ? e.touches[0] : (e && e.changedTouches && e.changedTouches[0] ? e.changedTouches[0] : null);
         if (!touch) return;
 
         const x = typeof touch.clientX === 'number' ? touch.clientX : touch.x;
         const y = typeof touch.clientY === 'number' ? touch.clientY : touch.y;
         if (typeof x !== 'number' || typeof y !== 'number') return;
 
-        this.processInput(x, y);
+        this.processPointer(type, x, y);
     }
 
     handleClick(e) {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
+        const type = e && e.type ? e.type : 'mousedown';
         const x = typeof e.clientX === 'number' ? e.clientX : e.x;
         const y = typeof e.clientY === 'number' ? e.clientY : e.y;
         if (typeof x !== 'number' || typeof y !== 'number') return;
 
-        this.processInput(x, y);
+        this.processPointer(type, x, y);
     }
 
-    processInput(x, y) {
-        // Check UI Clicks first (End Turn Button)
-        // Simple bounding box check from Renderer layout
-        // TODO: Centralize UI layout rects
-        const canvasHeight = (this.canvas && typeof this.canvas.logicalHeight === 'number' && this.canvas.logicalHeight > 0)
-            ? this.canvas.logicalHeight
-            : this.canvas.height;
+    processPointer(type, x, y) {
+        const isDragging = this.game && this.game.gameState && this.game.gameState.ui && this.game.gameState.ui.draggingDiceId;
 
-        const yBase = canvasHeight - 80;
-        if (x > 250 && x < 350 && y > yBase && y < yBase + 40) {
-            this.game.endTurn();
+        if (type === 'touchstart' || type === 'mousedown') {
+            if (this.game && typeof this.game.onPointerDown === 'function') {
+                const handled = this.game.onPointerDown(x, y);
+                if (handled) return;
+            }
+
+            const gridPos = this.getGridFromScreen(x, y);
+            this.game.handleTileClick(gridPos.x, gridPos.y);
             return;
         }
 
-        const gridPos = this.getGridFromScreen(x, y);
-        this.game.handleTileClick(gridPos.x, gridPos.y);
+        if ((type === 'touchmove' || type === 'mousemove') && isDragging) {
+            if (this.game && typeof this.game.onPointerMove === 'function') {
+                this.game.onPointerMove(x, y);
+            }
+            return;
+        }
+
+        if ((type === 'touchend' || type === 'mouseup') && isDragging) {
+            if (this.game && typeof this.game.onPointerUp === 'function') {
+                this.game.onPointerUp(x, y);
+            }
+            return;
+        }
     }
 }

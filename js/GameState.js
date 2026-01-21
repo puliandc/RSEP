@@ -1,23 +1,16 @@
 export class GameState {
     constructor() {
         this.levelIndex = 1;
+
         this.player = {
             hp: 6,
             maxHp: 6,
             x: 0,
             y: 0,
-            // Fixed base stats
             baseSpeed: 0,
             baseAttack: 0,
             baseDefense: 0,
             baseRange: 1
-        };
-
-        // The 3 Fixed Dice Slots
-        this.dice = {
-            speed: 0,
-            attack: 0,
-            defense: 0
         };
 
         this.grid = {
@@ -25,15 +18,38 @@ export class GameState {
             cols: 6
         };
 
-        // Array of Monster Objects
         this.monsters = [];
 
-        // Array of Wall Objects {x, y}
         this.walls = [];
         this.exit = { x: -1, y: -1 };
 
-        // Interaction State
-        this.selectedTile = null; // {x, y}
-        this.isPlayerTurn = true;
+        this.phase = 'energy';
+        this.energyDice = [];
+
+        this.dice = {
+            speed: 0,
+            attack: 0,
+            defense: 0
+        };
+
+        this.turn = {
+            footworkTotal: 0,
+            footworkRemaining: 0,
+            subjugationTotal: 0,
+            subjugationRemaining: 0,
+            goldenBellTotal: 0,
+            range: 1
+        };
+
+        this.ui = {
+            layout: null,
+            draggingDiceId: null,
+            dragX: 0,
+            dragY: 0,
+            dragOffsetX: 0,
+            dragOffsetY: 0
+        };
+
+        this.selectedTile = null;
     }
 }
