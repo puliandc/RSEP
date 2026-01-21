@@ -3,7 +3,7 @@ import { GameConfig } from './GameConfig.js';
 import { TurnSystem } from './TurnSystem.js';
 import { Renderer } from './Renderer.js';
 import { InputManager } from './InputManager.js';
-import { Level1 } from './levels/level1.js';
+import { LevelData } from './levels/LevelData.js';
 
 export default class Main {
     constructor() {
@@ -59,7 +59,7 @@ export default class Main {
         this._boundLoop = this.loop.bind(this);
         this._requestAnimationFrame = this.resolveRequestAnimationFrame();
 
-        this.loadLevel(Level1);
+        this.loadLevel(LevelData[0]);
         this.start();
     }
 
@@ -71,13 +71,15 @@ export default class Main {
         this.gameState.player.x = levelData.playerStart.x;
         this.gameState.player.y = levelData.playerStart.y;
         this.gameState.exit = levelData.exitPosition;
+        this.gameState.levelSkillUsed = false;
 
         console.log("关卡加载成功:", levelData.name);
     }
 
     start() {
         this.updateViewport();
-        this.turnSystem.startTurn();
+        // Start with Class Selection
+        this.gameState.phase = 'class_selection';
         this.updateUiLayout();
         this.loop();
     }
@@ -177,6 +179,52 @@ export default class Main {
         const betweenPanelX = Math.floor((width - betweenPanelW) / 2);
         const betweenPanelY = Math.floor((height - betweenPanelH) / 2);
 
+        // Skill Button (Right side of dice)
+        const skillBtnSize = ui.SKILL_BUTTON_SIZE;
+        // Position it to the right of the dice row, or above?
+        // Let's put it to the right of the last die, with some gap.
+        const skillBtnX = diceRowX + diceRowW + 10;
+        const skillBtnY = diceRowY + (ui.DICE_SIZE - skillBtnSize) / 2;
+
+        // Class Selection Layout
+        const classCardW = ui.CLASS_CARD_WIDTH;
+        const classCardH = ui.CLASS_CARD_HEIGHT;
+        const classGap = ui.CLASS_CARD_GAP;
+        // 2 rows? or 1 row scroll?
+        // 5 classes. 1 row might be too wide (140*5 + 40 = 740). Fits barely in 750 width.
+        // Let's do 2 rows: 3 top, 2 bottom.
+        const row1Count = 3;
+        const row1W = row1Count * classCardW + (row1Count - 1) * classGap;
+        const row1X = (width - row1W) / 2;
+        const row1Y = 300;
+
+        const row2Count = 2;
+        const row2W = row2Count * classCardW + (row2Count - 1) * classGap;
+        const row2X = (width - row2W) / 2;
+        const row2Y = row1Y + classCardH + 30;
+
+        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+        const classRects = {};
+
+        classes.forEach((id, index) => {
+            if (index < 3) {
+                classRects[id] = {
+                    x: row1X + index * (classCardW + classGap),
+                    y: row1Y,
+                    w: classCardW,
+                    h: classCardH
+                };
+            } else {
+                const idx2 = index - 3;
+                classRects[id] = {
+                    x: row2X + idx2 * (classCardW + classGap),
+                    y: row2Y,
+                    w: classCardW,
+                    h: classCardH
+                };
+            }
+        });
+
         this.gameState.ui.layout = {
             header: { x: headerX, y: headerY, w: headerW, h: headerH },
             diceArea: { x: diceRowX, y: diceRowY, w: diceRowW, h: diceSize },
@@ -195,7 +243,9 @@ export default class Main {
                 panel: { x: betweenPanelX, y: betweenPanelY, w: betweenPanelW, h: betweenPanelH },
                 heal: { x: betweenPanelX + 40, y: betweenPanelY + 180, w: 200, h: 80 },
                 growth: { x: betweenPanelX + betweenPanelW - 40 - 200, y: betweenPanelY + 180, w: 200, h: 80 }
-            }
+            },
+            skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnSize, h: skillBtnSize },
+            classSelection: classRects
         };
     }
 
@@ -255,6 +305,24 @@ export default class Main {
             }
         }
 
+        if (this.gameState.phase === 'class_selection') {
+            const classLayout = layout.classSelection;
+            for (const key of Object.keys(classLayout)) {
+                if (this.hitTestRect(x, y, classLayout[key])) {
+                    this.verifyAndSelectClass(key);
+                    return true;
+                }
+            }
+        }
+
+        // Skill Button Click
+        if (layout.skillButton && this.hitTestRect(x, y, layout.skillButton)) {
+            if (this.gameState.phase === 'energy' || this.gameState.phase === 'adventurer') {
+                this.turnSystem.useActiveSkill();
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -273,15 +341,32 @@ export default class Main {
         if (choice === 'heal') {
             this.gameState.player.hp = this.gameState.player.maxHp;
         } else if (choice === 'growth') {
+            // Stat upgrade logic: Just +1 speed for now as per button text?
+            // GDD says "Upgrade one of basics". For simplicity, let's +1 move for now or random?
+            // Button says: "Upgrade (+Move)".
+
             this.gameState.player.baseSpeed += 1;
         } else {
             return false;
         }
 
-        this.loadLevel(Level1);
+        const nextLevelIndex = this.gameState.levelIndex; // Current index is 1-based ID
+        if (nextLevelIndex >= LevelData.length) {
+            // No more levels? Should have handled victory in tryMoveTo
+            console.log("Error: Level out of bounds");
+            return false;
+        }
+
+        this.loadLevel(LevelData[nextLevelIndex]);
         this.turnSystem.startTurn();
-        this.gameState.phase = 'energy';
+        // phase is set in startTurn
         return true;
+    }
+
+    verifyAndSelectClass(classId) {
+        console.log("Selected Class:", classId);
+        this.gameState.player.class = classId;
+        this.turnSystem.startTurn();
     }
 
     onPointerMove(x, y) {
@@ -321,6 +406,13 @@ export default class Main {
     handleTileClick(gx, gy) {
         if (this.gameState.phase !== 'adventurer') return;
 
+        // Check if clicking on a monster to attack
+        const monster = this.gameState.monsters.find(m => m.x === gx && m.y === gy && m.hp > 0);
+        if (monster) {
+            this.turnSystem.attackMonster(monster.id);
+            return;
+        }
+
         if (gx < 0 || gx >= this.gameState.grid.cols || gy < 0 || gy >= this.gameState.grid.rows) {
             return;
         }
@@ -333,6 +425,7 @@ export default class Main {
         const dx = gx - p.x;
         const dy = gy - p.y;
 
+        // Allow diagonal (distance handled by cost)
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return false;
         if (dx === 0 && dy === 0) return false;
 
@@ -347,7 +440,19 @@ export default class Main {
         p.y = gy;
 
         if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
-            this.gameState.phase = 'between_levels';
+            if (this.gameState.monsters.some(m => m.hp > 0)) {
+                console.log("Must kill all monsters first!");
+                return true;
+            }
+
+            // Level Complete
+            if (this.gameState.levelIndex >= 12) {
+                this.gameState.phase = 'victory';
+                console.log("GAME VICTORY!");
+                // Show victory screen?
+            } else {
+                this.gameState.phase = 'between_levels';
+            }
         }
 
         return true;

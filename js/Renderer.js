@@ -1,4 +1,5 @@
 import { GameConfig } from './GameConfig.js';
+import { ClassData } from './ClassSystem.js';
 
 export class Renderer {
     constructor(canvas, gameState) {
@@ -205,6 +206,23 @@ export class Renderer {
                 this.ctx.lineTo(cx - crossSize, cy + crossSize);
                 this.ctx.stroke();
             }
+
+            // Intent Indicator (Sword if can attack player)
+            const p = this.state.player;
+            const dist = Math.max(Math.abs(m.x - p.x), Math.abs(p.y - m.y));
+            // Check simplified intent (if range, has LOS)
+            // Note: This matches TurnSystem.check intent roughly
+            if (dist <= m.range) {
+                // We need to check LOS, but Renderer doesn't catch TurnSystem instance easily?
+                // We can pass TurnSystem to Renderer or just do a simple Bresenham here?
+                // Or better: State should have 'monsterIntents'.
+                // For now, let's just mark "In Range" with a small indicator.
+
+                this.ctx.fillStyle = '#e74c3c';
+                this.ctx.font = 'bold 24px Arial';
+                this.ctx.textAlign = 'right';
+                this.ctx.fillText('⚔️', cx + r, cy - r);
+            }
         });
     }
 
@@ -214,6 +232,12 @@ export class Renderer {
         const layout = this.state.ui && this.state.ui.layout ? this.state.ui.layout : null;
 
         if (!layout) return;
+
+        // Class Selection handling
+        if (this.state.phase === 'class_selection' && layout.classSelection) {
+            this.drawClassSelection(layout.classSelection);
+            return;
+        }
 
         // --- Header Panel ---
         this.drawPanel(layout.header.x, layout.header.y, layout.header.w, layout.header.h);
@@ -245,6 +269,16 @@ export class Renderer {
             goldenBell: GameConfig.TEXT.GOLDEN_BELL
         };
 
+        // Map slot keys to Turn State values
+        const slotValues = {
+            footwork: `${this.state.turn.footworkRemaining}/${this.state.turn.footworkTotal}`,
+            subjugation: `${this.state.turn.subjugationRemaining}/${this.state.turn.subjugationTotal}`,
+            goldenBell: `${this.state.turn.goldenBellTotal}` // Def is static pool usually? Or deplete? 
+            // GDD: Def is used to divide damage. It doesn't deplete per hit usually in this genre? 
+            // Wait: "Damage = Floor(Sum/Def)". It's a static reduction factor for the turn. 
+            // So just show Total.
+        };
+
         for (const key of Object.keys(layout.slots)) {
             const rect = layout.slots[key];
 
@@ -264,15 +298,31 @@ export class Renderer {
             this.ctx.textBaseline = 'middle';
             this.ctx.fillText(slotLabels[key], rect.x + rect.w / 2, rect.y - 20);
 
-            // Assigned Value (Placeholder for now, could be dice stack)
-            const assigned = this.state.energyDice.filter(d => d.assignedTo === key).map(d => d.value);
+            // Value Display
+            // If in Energy Phase, show Assigned Dice Count or Sum?
+            // If in Adventurer Phase, show Remaining/Total
+
             this.ctx.font = 'bold 28px Arial';
             this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-            if (assigned.length > 0) {
-                this.ctx.fillText(assigned.join('+'), rect.x + rect.w / 2, rect.y + rect.h / 2);
+
+            if (this.state.phase === 'adventurer') {
+                const val = slotValues[key];
+                this.ctx.fillText(val, rect.x + rect.w / 2, rect.y + rect.h / 2);
             } else {
-                this.ctx.fillStyle = 'rgba(0,0,0,0.1)';
-                this.ctx.fillText('空', rect.x + rect.w / 2, rect.y + rect.h / 2);
+                // Energy Phase: Show Dice Sum
+                const assigned = this.state.energyDice.filter(d => d.assignedTo === key).reduce((a, b) => a + b.value, 0);
+                // Also add Base stat? 
+                // recomputeAllocations adds base stat.
+                // Let's rely on state.turn values which are updated in real-time by TurnSystem
+                // But TurnSystem updates state.turn only on recompute? Yes.
+
+                // Show Total Projected
+                let projected = 0;
+                if (key === 'footwork') projected = this.state.turn.footworkTotal;
+                if (key === 'subjugation') projected = this.state.turn.subjugationTotal;
+                if (key === 'goldenBell') projected = this.state.turn.goldenBellTotal;
+
+                this.ctx.fillText(`${projected}`, rect.x + rect.w / 2, rect.y + rect.h / 2);
             }
         }
 
@@ -297,6 +347,21 @@ export class Renderer {
         const canBegin = this.state.phase === 'energy' && this.state.energyDice.every(d => d.assignedTo);
         const canEnd = this.state.phase === 'adventurer';
         const buttonEnabled = canBegin || canEnd || this.state.phase === 'between_levels';
+
+        // --- Skill Button ---
+        if (layout.skillButton) {
+            const skillRect = layout.skillButton;
+            const skillActive = this.state.turn.skillActive || false;
+            // We need logic to know if skill is usable. 
+            // Usually passed in state. For now assume logic handles it.
+            // Highlight if usable and not used? Or highlight when active?
+            // "Active Skills" usually instant trigger or toggle. 
+            // GDD: "Click to trigger".
+            // Show as "Available" (Colored) vs "Used" (Gray).
+            this.drawSkillButton(skillRect);
+        }
+
+        // Button Body
 
         // Button Body
         this.ctx.fillStyle = buttonEnabled ? GameConfig.COLORS.UI_BUTTON : '#bdc3c7';
@@ -419,6 +484,81 @@ export class Renderer {
         this.ctx.textBaseline = 'middle';
         this.ctx.fillText(GameConfig.TEXT.HEAL, panels.heal.x + panels.heal.w / 2, panels.heal.y + panels.heal.h / 2);
         this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
+        this.ctx.fillText(GameConfig.TEXT.HEAL, panels.heal.x + panels.heal.w / 2, panels.heal.y + panels.heal.h / 2);
+        this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
+    }
+
+    drawClassSelection(layoutMap) {
+        const width = GameConfig.DESIGN_WIDTH;
+        const height = GameConfig.DESIGN_HEIGHT;
+
+        // Dark Background
+        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
+        this.ctx.fillRect(0, 0, width, height);
+
+        // Title
+        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+        this.ctx.font = 'bold 48px "Songti SC", serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'top';
+        this.ctx.fillText(GameConfig.TEXT.CHOOSE_CLASS || '请选择门派', width / 2, 100);
+
+        for (const [id, rect] of Object.entries(layoutMap)) {
+            const data = ClassData[id];
+
+            // Card Background
+            this.ctx.fillStyle = GameConfig.COLORS.UI_PANEL;
+            this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+            // Border
+            this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+            this.ctx.lineWidth = 3;
+            this.ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+            // Highlight selected? (Not needed for simple click)
+
+            // Class Name
+            this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+            this.ctx.font = 'bold 32px "Songti SC", serif';
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'top';
+            this.ctx.fillText(data.name, rect.x + rect.w / 2, rect.y + 20);
+
+            // Placeholder Icon Area
+            this.ctx.fillStyle = '#ddd';
+            this.ctx.fillRect(rect.x + 20, rect.y + 60, rect.w - 40, rect.w - 40);
+            // TODO: Draw actual image if loaded
+
+            // Description (Short)
+            this.ctx.fillStyle = GameConfig.COLORS.TEXT_LIGHT;
+            this.ctx.font = '16px Arial';
+            // Simple wrap or truncate?
+            // Just draw first few chars for now
+            this.ctx.fillText(data.desc.substring(0, 10) + '...', rect.x + rect.w / 2, rect.y + rect.h - 30);
+        }
+    }
+
+    drawSkillButton(rect) {
+        const used = this.state.levelSkillUsed;
+
+        // Button Shape (Circle/Seal)
+        this.ctx.beginPath();
+        const r = rect.w / 2;
+        this.ctx.arc(rect.x + r, rect.y + r, r, 0, Math.PI * 2);
+
+        this.ctx.fillStyle = used ? '#95a5a6' : '#e67e22'; // Orange for active, Gray for used
+        this.ctx.fill();
+
+        this.ctx.lineWidth = 3;
+        this.ctx.strokeStyle = '#fff';
+        this.ctx.stroke();
+
+        // Text/Icon
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = 'bold 24px "Songti SC", serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.fillText('技', rect.x + r, rect.y + r);
     }
 }
 

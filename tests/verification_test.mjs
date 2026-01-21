@@ -56,6 +56,6 @@ console.log("Testing Line of Sight...");
 const losAxis = turnSystem.hasLineOfSight(0, 0, 0, 5);
 const losDiag = turnSystem.hasLineOfSight(0, 0, 1, 1);
 if (losAxis !== true) throw new Error("LOS axis-aligned should be true in empty path");
-if (losDiag !== false) throw new Error("LOS diagonal should be false in simplified model");
+if (losDiag !== true) throw new Error("LOS diagonal should be true in open space (Brensenham)");
 
 console.log("Verification Passed!");

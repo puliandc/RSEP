@@ -1,6 +1,9 @@
+import { ClassSystem } from './ClassSystem.js';
+
 export class TurnSystem {
     constructor(gameState) {
         this.state = gameState;
+        this.classSystem = new ClassSystem(gameState);
     }
 
     startTurn() {
@@ -12,27 +15,65 @@ export class TurnSystem {
         this.state.turn.subjugationTotal = this.state.player.baseAttack;
         this.state.turn.subjugationRemaining = this.state.player.baseAttack;
         this.state.turn.goldenBellTotal = this.state.player.baseDefense;
+        // Ranger class adds base range from dice? 
+        // Base range is in player.baseRange. Dice adds to it?
+        // Usually Range is static. If Ranger assigns die, it adds to Range?
+        // Let's assume 'range' slot adds to this.state.turn.range.
         this.state.turn.range = this.state.player.baseRange;
+
         this.state.dice.speed = 0;
         this.state.dice.attack = 0;
         this.state.dice.defense = 0;
+
+        // Reset turn flags
+        this.state.turn.skillUsed = this.state.turn.skillUsed || false; // Per turn flag? No, Active skills are PER LEVEL for Wizard/Rogue.
+        // We need a persistent flag in GameState for "Per Level" usage.
+        // But for UI button, we need to know if it's usable.
+
 
         console.log('Turn Started. Energy Dice:', this.state.energyDice.map(d => d.value));
     }
 
     rollEnergyDice() {
-        this.state.energyDice = [
-            { id: 'd1', value: Math.floor(Math.random() * 6) + 1, assignedTo: null },
-            { id: 'd2', value: Math.floor(Math.random() * 6) + 1, assignedTo: null },
-            { id: 'd3', value: Math.floor(Math.random() * 6) + 1, assignedTo: null }
-        ];
+        // Check for saved die (Paladin skill)
+        let dice = [];
+        if (this.state.savedDie) {
+            dice.push(this.state.savedDie);
+            this.state.savedDie = null;
+            // Roll 2 more
+            dice.push({ id: 'd2', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
+            dice.push({ id: 'd3', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
+            // re-id them to be safe?
+            dice[0].id = 'd1';
+        } else {
+            dice = [
+                { id: 'd1', value: Math.floor(Math.random() * 6) + 1, assignedTo: null },
+                { id: 'd2', value: Math.floor(Math.random() * 6) + 1, assignedTo: null },
+                { id: 'd3', value: Math.floor(Math.random() * 6) + 1, assignedTo: null }
+            ];
+        }
+
+        // Apply Class Mods (Barbarian Reroll)
+        if (this.state.player.class === 'barbarian' && this.state.player.hp === 1) {
+            console.log("Barbarian Desperate Outbreak! Rerolling...");
+            dice = dice.map(d => ({ ...d, value: Math.floor(Math.random() * 6) + 1 }));
+            // TODO: Visual feedback
+        }
+
+        this.state.energyDice = dice;
     }
 
     assignDieToSlot(dieId, slotKey) {
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
 
-        const allowed = slotKey === 'footwork' || slotKey === 'subjugation' || slotKey === 'goldenBell';
+        let allowed = slotKey === 'footwork' || slotKey === 'subjugation' || slotKey === 'goldenBell';
+
+        // Ranger check
+        if (slotKey === 'range' && this.state.player.class === 'ranger') {
+            allowed = true;
+        }
+
         if (!allowed) return false;
 
         die.assignedTo = slotKey;
@@ -52,11 +93,13 @@ export class TurnSystem {
         let footwork = this.state.player.baseSpeed;
         let subjugation = this.state.player.baseAttack;
         let goldenBell = this.state.player.baseDefense;
+        let range = this.state.player.baseRange;
 
         for (const die of this.state.energyDice) {
             if (die.assignedTo === 'footwork') footwork += die.value;
             if (die.assignedTo === 'subjugation') subjugation += die.value;
             if (die.assignedTo === 'goldenBell') goldenBell += die.value;
+            if (die.assignedTo === 'range') range += die.value;
         }
 
         this.state.dice.speed = footwork - this.state.player.baseSpeed;
@@ -200,6 +243,63 @@ export class TurnSystem {
     executeEndTurn() {
         if (this.state.phase !== 'adventurer') return false;
 
+        // Paladin Skill: Save Unused Die
+        if (this.state.player.class === 'paladin') {
+            // "If there are unused dice, retain one to next turn"
+            // Find max value unused die (not assigned)??
+            // Actually, in this flow, ALL dice are assigned to slots to generate points.
+            // "Unused" likely implies "Points remaining" which is converted back to die?
+            // OR the player explicitly chooses NOT to use a die?
+            // User requirement: "System automatically retains max value die".
+            // Since all dice are "rolled" into points, we need to see what *dice* are left?
+            // The dice objects themselves are assigned.
+            // If I assigned a 6 to Attack, and didn't attack, I have Attack Points.
+            // I don't have the "Die" anymore in a tangible sense?
+            // Interpretation: If I have enough points remaining to reconstitute a die?
+            // OR: The phrase "Unused die" implies I didn't assign it?
+
+            // Let's assume for ONE CARD DUNGEON mechanics: Use Dice to fill slots.
+            // If I leave a die unassigned? But system forces assignment `allAssigned`.
+
+            // ALTERNATE INTERPRETATION:
+            // The Paladin skill allows *saving a die* instead of using it.
+            // But we auto-assign everything.
+            // Maybe "Retain one die" means: Randomly generate a die next turn based on remaining points?
+
+            // Let's go with the User's "Auto-keep max value" suggestion.
+            // Implementation: Look at the 3 dice. 
+            // Save the highest value one into `savedDie`.
+            // But wait, if I used the points?
+            // "Unused dice".
+            // If I used all points, there are no unused dice.
+            // So, check remaining points?
+            // If I have 6 Attack points left (from a 6 die), can I save it?
+            // Yes.
+
+            // Logic:
+            // 1. Calculate unspent points converted roughly to dice?
+            // 2. Or simplified: Always save the highest roll from the previous turn? No, that's OP.
+            // 3. User said: "If unused dice".
+
+            // Let's assume "Unused" means "Walking away with unused points".
+            // We convert remaining points back to a "virtual die"?
+            // E.g. Remaining Attack = 5. Save a 5-value die?
+            // Yes, let's do that. Max(Remaining Footwork, Remaining Attack, Remaining Def).
+            // Cap at 6.
+
+            const maxRem = Math.max(
+                this.state.turn.footworkRemaining,
+                this.state.turn.subjugationRemaining,
+                this.state.turn.goldenBellTotal // Def is not "remaining" usually, but "total"?
+            );
+
+            if (maxRem > 0) {
+                const val = Math.min(6, maxRem);
+                this.state.savedDie = { id: 'saved', value: val, assignedTo: null };
+                console.log("Paladin stored die:", val);
+            }
+        }
+
         this.state.phase = 'monster_move';
         this.executeMonsterMovement();
 
@@ -212,8 +312,7 @@ export class TurnSystem {
         // Check Player Death
         if (this.state.player.hp <= 0) {
             console.log("Player Died!");
-            // Indicate Game Over state?
-            // For now just start next turn or let UI handle it.
+            this.state.phase = 'game_over';
         } else {
             this.startTurn();
         }
@@ -296,6 +395,7 @@ export class TurnSystem {
     }
 
     executeMonsterAttack() {
+        // ... existing code ...
         const player = this.state.player;
         let totalAttack = 0;
 
@@ -310,13 +410,51 @@ export class TurnSystem {
         }
 
         if (totalAttack > 0) {
-            const def = Math.max(1, this.state.turn.goldenBellTotal); // Avoid div by 0
+            const def = Math.max(1, this.state.turn.goldenBellTotal);
             const damage = Math.floor(totalAttack / def);
             console.log(`Monster Attack! Total: ${totalAttack}, Def: ${def}, Dmg: ${damage}`);
 
             if (damage > 0) {
                 this.state.player.hp = Math.max(0, this.state.player.hp - damage);
             }
+        }
+    }
+
+    useActiveSkill() {
+        const pClass = this.state.player.class;
+
+        // Active Skills are per level for Wizard/Rogue
+        if (this.state.levelSkillUsed) {
+            console.log("Skill already used this level.");
+            return;
+        }
+
+        if (pClass === 'wizard') {
+            // Reroll all dice
+            console.log("Wizard Skill: Reroll All");
+            // Only allowed in Energy phase?
+            // Or any phase? Usually Energy phase.
+            if (this.state.phase !== 'energy') {
+                console.log("Can only use during Energy Phase");
+                return;
+            }
+            this.rollEnergyDice();
+            this.state.levelSkillUsed = true;
+            this.state.turn.skillUsed = true; // For UI update
+        } else if (pClass === 'rogue') {
+            // Start of turn +1 to all dice
+            console.log("Rogue Skill: +1 to All");
+            if (this.state.phase !== 'energy') {
+                console.log("Can only use during Energy Phase");
+                return;
+            }
+            this.state.energyDice.forEach(d => {
+                if (d.value < 6) d.value++;
+            });
+            // Recompute allocations just in case (though not assigned yet usually)
+            this.recomputeAllocations();
+            this.state.levelSkillUsed = true;
+            this.state.turn.skillUsed = true;
         }
     }
 }

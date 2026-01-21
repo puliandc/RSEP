@@ -19,7 +19,15 @@ export const GameConfig = {
         SLOT_HEIGHT: 100,
         SLOT_GAP: 20,
         BUTTON_WIDTH: 260,
-        BUTTON_HEIGHT: 80
+        BUTTON_HEIGHT: 80,
+
+        // New Components
+        SKILL_BUTTON_SIZE: 80,
+
+        // Class Selection specific
+        CLASS_CARD_WIDTH: 140,
+        CLASS_CARD_HEIGHT: 200,
+        CLASS_CARD_GAP: 10
     },
 
     // Colors (Wuxia / Ink Wash Style)
@@ -75,6 +83,7 @@ export const GameConfig = {
         // Modal Text
         BETWEEN_LEVEL_TITLE: '休整',
         HEAL: '回复(满血)',
-        UPGRADE: '升级(+移动)'
+        UPGRADE: '升级(+移动)',
+        CHOOSE_CLASS: '请选择门派'
     }
 };
