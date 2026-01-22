@@ -1,0 +1,110 @@
+import { GameConfig } from './GameConfig.js';
+
+export class AnimationManager {
+    constructor() {
+        this.animations = [];
+    }
+
+    add(type, x, y, data = {}) {
+        const anim = {
+            id: Date.now() + Math.random(),
+            type: type, // 'text', 'flash', 'burst'
+            x: x,
+            y: y,
+            startTime: Date.now(),
+            duration: data.duration || 1000,
+            ...data
+        };
+        this.animations.push(anim);
+    }
+
+    update() {
+        const now = Date.now();
+        this.animations = this.animations.filter(anim => now - anim.startTime < anim.duration);
+
+        // Optional: Pre-calculate current state if needed? 
+        // Renderer usually handles interpolation based on time.
+        // We can update physics here if needed (velocity).
+
+        for (const anim of this.animations) {
+            if (anim.velocity) {
+                anim.x += anim.velocity.x || 0;
+                anim.y += anim.velocity.y || 0;
+            }
+            // Gravity?
+            if (anim.gravity) {
+                anim.velocity.y += anim.gravity;
+            }
+        }
+    }
+
+    render(ctx) {
+        const now = Date.now();
+
+        for (const anim of this.animations) {
+            const elapsed = now - anim.startTime;
+            const progress = Math.min(1, elapsed / anim.duration);
+
+            ctx.save();
+
+            if (anim.type === 'text') {
+                this.renderText(ctx, anim, progress);
+            } else if (anim.type === 'flash') {
+                this.renderFlash(ctx, anim, progress);
+            } else if (anim.type === 'burst') {
+                this.renderBurst(ctx, anim, progress);
+            }
+
+            ctx.restore();
+        }
+    }
+
+    renderText(ctx, anim, progress) {
+        const alpha = 1 - Math.pow(progress, 3); // Fade out late
+        const lift = progress * 50; // Float up
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = anim.color || '#fff';
+        ctx.font = anim.font || 'bold 32px "Songti SC", serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Stroke
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        ctx.strokeText(anim.text, anim.x, anim.y - lift);
+        ctx.fillText(anim.text, anim.x, anim.y - lift);
+    }
+
+    renderFlash(ctx, anim, progress) {
+        const alpha = 1 - progress;
+        const scale = 1 + progress * 0.5;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = anim.color || '#fff';
+
+        ctx.beginPath();
+        ctx.arc(anim.x, anim.y, anim.radius * scale, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    renderBurst(ctx, anim, progress) {
+        // Simple particle burst
+        const count = 8;
+        const radius = progress * 50;
+        const alpha = 1 - progress;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = anim.color || '#fff';
+
+        for (let i = 0; i < count; i++) {
+            const angle = (i / count) * Math.PI * 2;
+            const px = anim.x + Math.cos(angle) * radius;
+            const py = anim.y + Math.sin(angle) * radius;
+
+            ctx.beginPath();
+            ctx.arc(px, py, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+}

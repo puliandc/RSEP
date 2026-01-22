@@ -50,6 +50,8 @@ export class GameState {
             dragOffsetY: 0
         };
 
+        this.combatLog = [];
+
         this.selectedTile = null;
     }
 }

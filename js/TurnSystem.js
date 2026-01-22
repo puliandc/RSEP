@@ -1,4 +1,5 @@
 import { ClassSystem } from './ClassSystem.js';
+import { GameConfig } from './GameConfig.js';
 
 export class TurnSystem {
     constructor(gameState) {
@@ -6,19 +7,52 @@ export class TurnSystem {
         this.classSystem = new ClassSystem(gameState);
     }
 
+    updateMonsterIntents() {
+        const p = this.state.player;
+        if (p.hp <= 0) return;
+
+        for (const m of this.state.monsters) {
+            if (m.hp <= 0) {
+                m.intent = null;
+                continue;
+            }
+
+            const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
+            const hasLOS = this.hasLineOfSight(m.x, m.y, p.x, p.y);
+
+            // Simple AI Logic Mirror
+            if (dist <= m.range && hasLOS) {
+                // Will Attack
+                // Calculate estimated damage? 
+                // Logic: damage = floor(attack / defense). Defense is determined by allocated dice.
+                // Intent should show Raw Attack or Net Damage? 
+                // Usually Raw Attack is safer as Def changes.
+                m.intent = { type: 'attack', value: m.attack };
+            } else {
+                // Will Move
+                m.intent = { type: 'move' };
+            }
+        }
+    }
+
+    log(text, type = 'info') {
+        if (!this.state.combatLog) this.state.combatLog = [];
+        this.state.combatLog.push({ text, type, turn: this.state.levelIndex });
+        if (this.state.combatLog.length > 50) this.state.combatLog.shift();
+    }
+
     startTurn() {
+        this.log(`--- 回合开始 ---`, 'info');
         this.rollEnergyDice();
-        this.state.phase = 'energy';
+        this.state.phase = 'rolling'; // Start with rolling animation
+        this.state.rollEndTime = Date.now() + 600; // 600ms roll
+
         this.state.selectedTile = null;
         this.state.turn.footworkTotal = this.state.player.baseSpeed;
         this.state.turn.footworkRemaining = this.state.player.baseSpeed;
         this.state.turn.subjugationTotal = this.state.player.baseAttack;
         this.state.turn.subjugationRemaining = this.state.player.baseAttack;
         this.state.turn.goldenBellTotal = this.state.player.baseDefense;
-        // Ranger class adds base range from dice? 
-        // Base range is in player.baseRange. Dice adds to it?
-        // Usually Range is static. If Ranger assigns die, it adds to Range?
-        // Let's assume 'range' slot adds to this.state.turn.range.
         this.state.turn.range = this.state.player.baseRange;
 
         this.state.dice.speed = 0;
@@ -26,12 +60,21 @@ export class TurnSystem {
         this.state.dice.defense = 0;
 
         // Reset turn flags
-        this.state.turn.skillUsed = this.state.turn.skillUsed || false; // Per turn flag? No, Active skills are PER LEVEL for Wizard/Rogue.
-        // We need a persistent flag in GameState for "Per Level" usage.
-        // But for UI button, we need to know if it's usable.
+        this.state.turn.skillUsed = this.state.turn.skillUsed || false;
 
+        // Calculate initial intents
+        this.updateMonsterIntents();
 
-        console.log('Turn Started. Energy Dice:', this.state.energyDice.map(d => d.value));
+        console.log('Turn Started (Rolling)...');
+    }
+
+    update() {
+        if (this.state.phase === 'rolling') {
+            if (Date.now() >= this.state.rollEndTime) {
+                this.state.phase = 'energy';
+                console.log('Dice Settled:', this.state.energyDice.map(d => d.value));
+            }
+        }
     }
 
     rollEnergyDice() {
@@ -56,11 +99,13 @@ export class TurnSystem {
         // Apply Class Mods (Barbarian Reroll)
         if (this.state.player.class === 'barbarian' && this.state.player.hp === 1) {
             console.log("Barbarian Desperate Outbreak! Rerolling...");
+            if (this.state.toastManager) this.state.toastManager.show("【赤鬼】绝境爆发！", 'special');
             dice = dice.map(d => ({ ...d, value: Math.floor(Math.random() * 6) + 1 }));
             // TODO: Visual feedback
         }
 
         this.state.energyDice = dice;
+        this.log(`投掷点数: [${dice.map(d => d.value).join(', ')}]`, 'info');
     }
 
     assignDieToSlot(dieId, slotKey) {
@@ -219,8 +264,14 @@ export class TurnSystem {
         // Verify Range & LOS
         const p = this.state.player;
         const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
-        if (dist > this.state.turn.range) return false; // Out of range
-        if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) return false; // No LOS
+        if (dist > this.state.turn.range) {
+            if (this.state.toastManager) this.state.toastManager.show("敌人不在射程内！", 'warning');
+            return false;
+        }
+        if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) {
+            if (this.state.toastManager) this.state.toastManager.show("无法瞄准目标！", 'error');
+            return false;
+        }
 
         // Cost = Monster Defense
         const cost = Math.max(0, monster.defense);
@@ -231,13 +282,32 @@ export class TurnSystem {
 
         if (this.state.turn.subjugationRemaining < cost) {
             console.log("Not enough Attack points");
-            return false;
+            if (this.state.toastManager) this.state.toastManager.show("攻击点数不足！", 'error');
+            this.spendSubjugation(cost);
+            monster.hp = Math.max(0, monster.hp - 1);
+
+            const mName = monster.name || '怪物';
+            this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
+            if (this.state.toastManager) this.state.toastManager.show(`击中 ${mName}！`, 'success');
+
+            // Monster Hit Animation
+            if (this.state.animationManager) {
+                const ts = GameConfig.TILE_SIZE;
+                const mx = GameConfig.GRID_OFFSET_X + monster.x * ts + ts / 2;
+                const my = GameConfig.GRID_OFFSET_Y + monster.y * ts + ts / 2;
+                this.state.animationManager.add('text', mx, my, {
+                    text: "-1", // Monsters usually take 1 HP dmg per hit in this design?
+                    color: GameConfig.COLORS.ATTACK,
+                    velocity: { y: -2 },
+                    duration: 1000
+                });
+                this.state.animationManager.add('burst', mx, my, { color: GameConfig.COLORS.ATTACK });
+            }
+
+            console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
+            return true;
         }
 
-        this.spendSubjugation(cost);
-        monster.hp = Math.max(0, monster.hp - 1);
-        console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
-        return true;
     }
 
     executeEndTurn() {
@@ -256,33 +326,6 @@ export class TurnSystem {
             // If I assigned a 6 to Attack, and didn't attack, I have Attack Points.
             // I don't have the "Die" anymore in a tangible sense?
             // Interpretation: If I have enough points remaining to reconstitute a die?
-            // OR: The phrase "Unused die" implies I didn't assign it?
-
-            // Let's assume for ONE CARD DUNGEON mechanics: Use Dice to fill slots.
-            // If I leave a die unassigned? But system forces assignment `allAssigned`.
-
-            // ALTERNATE INTERPRETATION:
-            // The Paladin skill allows *saving a die* instead of using it.
-            // But we auto-assign everything.
-            // Maybe "Retain one die" means: Randomly generate a die next turn based on remaining points?
-
-            // Let's go with the User's "Auto-keep max value" suggestion.
-            // Implementation: Look at the 3 dice. 
-            // Save the highest value one into `savedDie`.
-            // But wait, if I used the points?
-            // "Unused dice".
-            // If I used all points, there are no unused dice.
-            // So, check remaining points?
-            // If I have 6 Attack points left (from a 6 die), can I save it?
-            // Yes.
-
-            // Logic:
-            // 1. Calculate unspent points converted roughly to dice?
-            // 2. Or simplified: Always save the highest roll from the previous turn? No, that's OP.
-            // 3. User said: "If unused dice".
-
-            // Let's assume "Unused" means "Walking away with unused points".
-            // We convert remaining points back to a "virtual die"?
             // E.g. Remaining Attack = 5. Save a 5-value die?
             // Yes, let's do that. Max(Remaining Footwork, Remaining Attack, Remaining Def).
             // Cap at 6.
@@ -416,6 +459,23 @@ export class TurnSystem {
 
             if (damage > 0) {
                 this.state.player.hp = Math.max(0, this.state.player.hp - damage);
+                this.log(`受到攻击，失去 ${damage} 点体力`, 'damage');
+
+                // Player Hit Animation
+                if (this.state.animationManager) {
+                    const ts = GameConfig.TILE_SIZE;
+                    const px = GameConfig.GRID_OFFSET_X + player.x * ts + ts / 2;
+                    const py = GameConfig.GRID_OFFSET_Y + player.y * ts + ts / 2;
+                    this.state.animationManager.add('text', px, py, {
+                        text: `-${damage}`,
+                        color: GameConfig.COLORS.PLAYER_HP,
+                        velocity: { y: -2 },
+                        duration: 1500
+                    });
+                    this.state.animationManager.add('burst', px, py, { color: GameConfig.COLORS.DANGER });
+                }
+            } else {
+                this.log('格挡了攻击', 'info');
             }
         }
     }
@@ -426,6 +486,7 @@ export class TurnSystem {
         // Active Skills are per level for Wizard/Rogue
         if (this.state.levelSkillUsed) {
             console.log("Skill already used this level.");
+            if (this.state.toastManager) this.state.toastManager.show("技能本层已使用！", 'error');
             return;
         }
 
@@ -436,8 +497,20 @@ export class TurnSystem {
             // Or any phase? Usually Energy phase.
             if (this.state.phase !== 'energy') {
                 console.log("Can only use during Energy Phase");
+                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
                 return;
             }
+            if (this.state.toastManager) this.state.toastManager.show("【阴阳师】逆转乾坤！", 'special');
+
+            // Flash Animation
+            if (this.state.animationManager) {
+                this.state.animationManager.add('flash', GameConfig.DESIGN_WIDTH / 2, GameConfig.DESIGN_HEIGHT / 2, {
+                    color: '#d4af37',
+                    radius: 300,
+                    duration: 500
+                });
+            }
+
             this.rollEnergyDice();
             this.state.levelSkillUsed = true;
             this.state.turn.skillUsed = true; // For UI update
@@ -446,8 +519,20 @@ export class TurnSystem {
             console.log("Rogue Skill: +1 to All");
             if (this.state.phase !== 'energy') {
                 console.log("Can only use during Energy Phase");
+                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
                 return;
             }
+            if (this.state.toastManager) this.state.toastManager.show("【影忍】暗影强化！", 'special');
+
+            // Flash Animation (Darker)
+            if (this.state.animationManager) {
+                this.state.animationManager.add('flash', GameConfig.DESIGN_WIDTH / 2, GameConfig.DESIGN_HEIGHT / 2, {
+                    color: '#8e44ad',
+                    radius: 300,
+                    duration: 500
+                });
+            }
+
             this.state.energyDice.forEach(d => {
                 if (d.value < 6) d.value++;
             });
@@ -456,5 +541,48 @@ export class TurnSystem {
             this.state.levelSkillUsed = true;
             this.state.turn.skillUsed = true;
         }
+    }
+
+    getReachableTiles() {
+        if (this.state.phase !== 'adventurer') return [];
+
+        const startNode = { x: this.state.player.x, y: this.state.player.y, cost: 0 };
+        const queue = [startNode];
+        const visited = new Set();
+        const reachable = [];
+
+        // Helper key for Set
+        const key = (x, y) => `${x},${y}`;
+        visited.add(key(startNode.x, startNode.y));
+
+        while (queue.length > 0) {
+            const current = queue.shift();
+
+            // Generate neighbors
+            // Offsets for 8 directions
+            const offsets = [
+                { dx: 1, dy: 0, c: 2 }, { dx: -1, dy: 0, c: 2 },
+                { dx: 0, dy: 1, c: 2 }, { dx: 0, dy: -1, c: 2 },
+                { dx: 1, dy: 1, c: 3 }, { dx: 1, dy: -1, c: 3 },
+                { dx: -1, dy: 1, c: 3 }, { dx: -1, dy: -1, c: 3 }
+            ];
+
+            for (const o of offsets) {
+                const nx = current.x + o.dx;
+                const ny = current.y + o.dy;
+                const nCost = current.cost + o.c;
+
+                // Check bounds and cost
+                if (nCost <= this.state.turn.footworkRemaining && !this.isBlocked(nx, ny)) {
+                    if (!visited.has(key(nx, ny))) {
+                        visited.add(key(nx, ny));
+                        const nextNode = { x: nx, y: ny, cost: nCost };
+                        queue.push(nextNode);
+                        reachable.push(nextNode);
+                    }
+                }
+            }
+        }
+        return reachable;
     }
 }

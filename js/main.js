@@ -4,6 +4,8 @@ import { TurnSystem } from './TurnSystem.js';
 import { Renderer } from './Renderer.js';
 import { InputManager } from './InputManager.js';
 import { LevelData } from './levels/LevelData.js';
+import { ToastManager } from './ToastManager.js';
+import { AnimationManager } from './AnimationManager.js';
 
 export default class Main {
     constructor() {
@@ -41,7 +43,9 @@ export default class Main {
         }
 
         this.gameState = new GameState();
+        this.gameState.toastManager = new ToastManager(); // Initialize ToastManager
         this.turnSystem = new TurnSystem(this.gameState);
+        this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState);
         this.inputManager = new InputManager(this.canvas, this);
 
@@ -120,14 +124,23 @@ export default class Main {
     }
 
     loop() {
-        // Ensure viewport is up to date (handling resizes)
-        this.updateViewport();
-        this.updateUiLayout();
-        this.renderer.render();
+        const now = Date.now();
 
-        if (this._requestAnimationFrame) {
-            this._requestAnimationFrame(this._boundLoop);
+        // Update Systems
+        if (this.turnSystem && typeof this.turnSystem.update === 'function') {
+            this.turnSystem.update();
         }
+
+        if (this.gameState.animationManager) {
+            this.gameState.animationManager.update();
+        }
+
+        // Render
+        if (this.renderer) {
+            this.renderer.render();
+        }
+
+        this._requestAnimationFrame(this._boundLoop);
     }
 
     getLogicalSize() {
@@ -147,22 +160,18 @@ export default class Main {
         const margin = ui.MARGIN;
 
         const headerX = margin;
-        const headerY = margin + 40; // Add top safety margin
+        const headerY = ui.HEADER_Y;
         const headerW = width - margin * 2;
         const headerH = ui.HEADER_HEIGHT;
 
-        // Bottom Safe Area: Ensure controls are above bottom edge
-        const bottomSafeMargin = 60;
-        const bottomAreaH = ui.BOTTOM_AREA_HEIGHT;
-        const bottomY = height - bottomAreaH - bottomSafeMargin;
-
-        const diceRowY = bottomY;
+        // Bottom Controls (Fixed Positions)
+        const diceRowY = ui.DICE_ROW_Y;
         const diceSize = ui.DICE_SIZE;
         const diceGap = ui.DICE_GAP;
         const diceRowW = diceSize * 3 + diceGap * 2;
         const diceRowX = Math.floor((width - diceRowW) / 2);
 
-        const slotRowY = diceRowY + diceSize + 30;
+        const slotRowY = ui.SLOT_ROW_Y;
         const slotW = ui.SLOT_WIDTH;
         const slotH = ui.SLOT_HEIGHT;
         const slotGap = ui.SLOT_GAP;
@@ -172,8 +181,9 @@ export default class Main {
         const buttonW = ui.BUTTON_WIDTH;
         const buttonH = ui.BUTTON_HEIGHT;
         const buttonX = Math.floor((width - buttonW) / 2);
-        const buttonY = slotRowY + slotH + 30;
+        const buttonY = ui.BUTTON_Y;
 
+        // Between Panel (Modal)
         const betweenPanelW = Math.min(600, width - margin * 2);
         const betweenPanelH = 300;
         const betweenPanelX = Math.floor((width - betweenPanelW) / 2);
@@ -181,48 +191,44 @@ export default class Main {
 
         // Skill Button (Right side of dice)
         const skillBtnSize = ui.SKILL_BUTTON_SIZE;
-        // Position it to the right of the dice row, or above?
-        // Let's put it to the right of the last die, with some gap.
+        // Position it to the right of the last die, with some gap.
         const skillBtnX = diceRowX + diceRowW + 10;
         const skillBtnY = diceRowY + (ui.DICE_SIZE - skillBtnSize) / 2;
 
         // Class Selection Layout
-        const classCardW = ui.CLASS_CARD_WIDTH;
-        const classCardH = ui.CLASS_CARD_HEIGHT;
-        const classGap = ui.CLASS_CARD_GAP;
-        // 2 rows? or 1 row scroll?
-        // 5 classes. 1 row might be too wide (140*5 + 40 = 740). Fits barely in 750 width.
-        // Let's do 2 rows: 3 top, 2 bottom.
-        const row1Count = 3;
-        const row1W = row1Count * classCardW + (row1Count - 1) * classGap;
-        const row1X = (width - row1W) / 2;
-        const row1Y = 300;
+        const cTitleY = ui.CLASS_TITLE_Y;
+        const cShowY = ui.CLASS_SHOWCASE_Y;
+        const cShowW = ui.CLASS_SHOWCASE_WIDTH;
+        const cShowH = ui.CLASS_SHOWCASE_HEIGHT;
+        const cShowX = Math.floor((width - cShowW) / 2);
 
-        const row2Count = 2;
-        const row2W = row2Count * classCardW + (row2Count - 1) * classGap;
-        const row2X = (width - row2W) / 2;
-        const row2Y = row1Y + classCardH + 30;
+        const cSelY = ui.CLASS_SELECTION_Y;
+        const cIconSize = ui.CLASS_ICON_SIZE;
+        const cIconGap = ui.CLASS_ICON_GAP;
 
         const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
-        const classRects = {};
+        const totalIconW = classes.length * cIconSize + (classes.length - 1) * cIconGap;
+        const cIconStartX = Math.floor((width - totalIconW) / 2);
+
+        const cConfirmY = ui.CLASS_CONFIRM_Y;
+        const cConfirmW = 300;
+        const cConfirmH = 80;
+        const cConfirmX = Math.floor((width - cConfirmW) / 2);
+
+        const classRects = {
+            title: { x: 0, y: cTitleY, w: width, h: 60 },
+            showcase: { x: cShowX, y: cShowY, w: cShowW, h: cShowH },
+            icons: {},
+            confirmBtn: { x: cConfirmX, y: cConfirmY, w: cConfirmW, h: cConfirmH }
+        };
 
         classes.forEach((id, index) => {
-            if (index < 3) {
-                classRects[id] = {
-                    x: row1X + index * (classCardW + classGap),
-                    y: row1Y,
-                    w: classCardW,
-                    h: classCardH
-                };
-            } else {
-                const idx2 = index - 3;
-                classRects[id] = {
-                    x: row2X + idx2 * (classCardW + classGap),
-                    y: row2Y,
-                    w: classCardW,
-                    h: classCardH
-                };
-            }
+            classRects.icons[id] = {
+                x: cIconStartX + index * (cIconSize + cIconGap),
+                y: cSelY,
+                w: cIconSize,
+                h: cIconSize + 20 // Extra height for text
+            };
         });
 
         this.gameState.ui.layout = {
@@ -307,11 +313,37 @@ export default class Main {
 
         if (this.gameState.phase === 'class_selection') {
             const classLayout = layout.classSelection;
-            for (const key of Object.keys(classLayout)) {
-                if (this.hitTestRect(x, y, classLayout[key])) {
-                    this.verifyAndSelectClass(key);
+            const confirmBtn = classLayout.confirmBtn;
+
+            // 1. Check Icons
+            for (const [id, rect] of Object.entries(classLayout.icons)) {
+                if (this.hitTestRect(x, y, rect)) {
+                    // Update index based on ID
+                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                    const idx = classes.indexOf(id);
+                    if (idx !== -1) {
+                        this.gameState.ui.classSelectionIndex = idx;
+                        console.log("Selected preview:", id);
+                    }
                     return true;
                 }
+            }
+
+            // 2. Check Confirm Button
+            if (this.hitTestRect(x, y, confirmBtn)) {
+                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                const currentIdx = this.gameState.ui.classSelectionIndex;
+                if (currentIdx >= 0 && currentIdx < classes.length) {
+                    this.verifyAndSelectClass(classes[currentIdx]);
+                }
+                return true;
+            }
+
+            // 3. Initiate Slide (Touch Start) on Showcase area
+            if (this.hitTestRect(x, y, classLayout.showcase)) {
+                this.gameState.ui.isSliding = true;
+                this.gameState.ui.slideStartX = x;
+                return true;
             }
         }
 
@@ -370,6 +402,12 @@ export default class Main {
     }
 
     onPointerMove(x, y) {
+        // Class Selection Slide
+        if (this.gameState.phase === 'class_selection' && this.gameState.ui.isSliding) {
+            // Optional: Visualize drag? For now just track end.
+            return true;
+        }
+
         if (!this.gameState.ui.draggingDiceId) return false;
         this.gameState.ui.dragX = x;
         this.gameState.ui.dragY = y;
@@ -377,6 +415,26 @@ export default class Main {
     }
 
     onPointerUp(x, y) {
+        // Class Selection Slide End
+        if (this.gameState.phase === 'class_selection' && this.gameState.ui.isSliding) {
+            this.gameState.ui.isSliding = false;
+            const dx = x - this.gameState.ui.slideStartX;
+            if (Math.abs(dx) > 50) {
+                // Swipe!
+                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                let idx = this.gameState.ui.classSelectionIndex || 0;
+
+                if (dx > 0) { // Swipe Right -> Prev
+                    idx = (idx - 1 + classes.length) % classes.length;
+                } else { // Swipe Left -> Next
+                    idx = (idx + 1) % classes.length;
+                }
+                this.gameState.ui.classSelectionIndex = idx;
+                console.log("Swiped to:", classes[idx]);
+            }
+            return true;
+        }
+
         const dieId = this.gameState.ui.draggingDiceId;
         if (!dieId) return false;
 
@@ -431,22 +489,36 @@ export default class Main {
 
         const cost = this.turnSystem.getMoveCost(p.x, p.y, gx, gy);
         if (!isFinite(cost)) return false;
-        if (this.turnSystem.isBlocked(gx, gy)) return false;
+
+        if (this.turnSystem.isBlocked(gx, gy)) {
+            this.gameState.toastManager.show("无法移动！", 'error');
+            return false;
+        }
 
         const ok = this.turnSystem.spendFootwork(cost);
-        if (!ok) return false;
+        if (!ok) {
+            this.gameState.toastManager.show("移动力不足！", 'warning');
+            return false;
+        }
 
         p.x = gx;
         p.y = gy;
 
+        // Recalculate Monster Intents after move
+        if (this.turnSystem) {
+            this.turnSystem.updateMonsterIntents();
+        }
+
         if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
             if (this.gameState.monsters.some(m => m.hp > 0)) {
+                this.gameState.toastManager.show("请先击败所有怪物！", 'warning');
                 console.log("Must kill all monsters first!");
                 return true;
             }
 
             // Level Complete
             if (this.gameState.levelIndex >= 12) {
+                this.gameState.toastManager.show("胜利！", 'success');
                 this.gameState.phase = 'victory';
                 console.log("GAME VICTORY!");
                 // Show victory screen?

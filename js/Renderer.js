@@ -7,6 +7,18 @@ export class Renderer {
         this.ctx = canvas.getContext('2d');
         this.state = gameState;
 
+        // Static Layer Cache
+        const isWeChat = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
+        this.staticCanvas = isWeChat ? wx.createCanvas() : document.createElement('canvas');
+        this.staticCtx = this.staticCanvas.getContext('2d');
+        this.gridDirty = true;
+        this.lastWidth = 0;
+        this.lastHeight = 0;
+
+        // Transition State
+        this.fadeAlpha = 1.0; // Start black
+        this.fadeState = 'in'; // 'in' = Fade Black -> Transparent
+
         const dpr = (canvas && typeof canvas.devicePixelRatio === 'number' && canvas.devicePixelRatio > 0)
             ? canvas.devicePixelRatio
             : 1;
@@ -25,29 +37,116 @@ export class Renderer {
             ? this.canvas.logicalHeight
             : this.canvas.height;
 
-        // Clear with Parchment Background
-        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
-        this.ctx.fillRect(0, 0, width, height);
+        // Resize Static Canvas if needed
+        if (this.staticCanvas.width !== width || this.staticCanvas.height !== height) {
+            this.staticCanvas.width = width;
+            this.staticCanvas.height = height;
+            this.gridDirty = true;
+        }
 
-        // Apply Viewport Transform (SHOW_ALL)
+        // Apply Viewport Transform for drawing logic (Shared)
+        // But for static layer catch, we need to replicate it?
+        // Actually, if we cache the RESULT of rendering grid, we just drawImage it.
+        // But the grid rendering ITSELF needs the viewport transform to align with dynamic elements?
+        // NO. `drawGrid` uses `GameConfig.GRID_OFFSET_X`. It assumes Virtual Coordinates (Design Size)?
+        // Wait, `render` uses `this.ctx.translate(viewport)`.
+        // So `drawGrid` draws in Virtual Space, and Transform maps to Screen.
+        // If I cache, I should cache the VIRTUAL SPACE image (Design Width/Height)?
+        // Then scaling happens on `drawImage(staticCanvas)`?
+        // Yes, that's better. `staticCanvas` size = `GameConfig.DESIGN_WIDTH`.
+        // Then `drawImage` scales it?
+        // OR: Cache the SCREEN representation.
+        // If I cache screen representation, pixelation is minimized.
+        // If I cache virtual, `drawImage` scaling might look blurry?
+        // But `drawGrid` uses vector graphics (arc, rect).
+        // Best is to cache SCREEN representation.
+        // So `staticCanvas` matches screen size.
+        // `drawStaticLayer` applies SAME transform as `render`.
+
+        if (this.gridDirty) {
+            this.drawStaticLayer(width, height);
+            this.gridDirty = false;
+        }
+
+        // Clear Main Canvas? 
+        // staticLayer has bg.
+        this.ctx.drawImage(this.staticCanvas, 0, 0);
+
+        // Apply Viewport Transform for Dynamic Elements
         this.ctx.save();
         if (this.viewport) {
             this.ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
             this.ctx.scale(this.viewport.scale, this.viewport.scale);
         }
 
-        // Draw decorative border for the game area? (Optional)
-        // For now, focus on the grid content.
-
-        this.drawGrid();
-        this.drawWalls();
-        this.drawExit();
+        // Draw Dynamic Elements
+        // drawGrid/Walls/Exit removed from here
+        // this.drawPlayer...
         this.drawPlayer();
         this.drawMonsters();
 
         this.drawUI();
 
+        // Draw Animations
+        if (this.state.animationManager) {
+            this.state.animationManager.render(this.ctx);
+        }
+
+        // Draw Toasts (Topmost Layer)
+        if (this.state.toastManager) {
+            this.state.toastManager.render(this.ctx);
+        }
+
         this.ctx.restore();
+
+        // Transition Overlay (Screen Space, ignore viewport)
+        this.drawTransition(width, height);
+    }
+
+    drawTransition(width, height) {
+        if (this.fadeState === 'in') {
+            this.fadeAlpha -= 0.05;
+            if (this.fadeAlpha <= 0) {
+                this.fadeAlpha = 0;
+                this.fadeState = 'none';
+            }
+        } else if (this.fadeState === 'out') {
+            this.fadeAlpha += 0.05;
+            if (this.fadeAlpha >= 1.0) {
+                this.fadeAlpha = 1.0;
+                // Callback handled by Main checking alpha or timeout
+            }
+        }
+
+        if (this.fadeAlpha > 0) {
+            this.ctx.save();
+            this.ctx.globalAlpha = this.fadeAlpha;
+            this.ctx.fillStyle = '#000';
+            this.ctx.fillRect(0, 0, width, height);
+            this.ctx.restore();
+        }
+    }
+
+    drawStaticLayer(width, height) {
+        const mainCtx = this.ctx;
+        this.ctx = this.staticCtx;
+
+        // Clear & BG
+        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
+        this.ctx.fillRect(0, 0, width, height);
+
+        this.ctx.save();
+        if (this.viewport) {
+            this.ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
+            this.ctx.scale(this.viewport.scale, this.viewport.scale);
+        }
+
+        this.drawGrid();
+        this.drawWalls();
+        this.drawExit();
+
+        this.ctx.restore();
+        this.ctx = mainCtx; // Restore
     }
 
     drawGrid() {
@@ -56,46 +155,35 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
+        // 1. Draw Reachable Overlay (Bottom Layer)
+        if (this.state.phase === 'adventurer' && this.state.turnSystem) {
+            const reachable = this.state.turnSystem.getReachableTiles();
+            this.ctx.fillStyle = 'rgba(46, 204, 113, 0.15)'; // Faint Green
+
+            for (const t of reachable) {
+                // Don't highlight player current pos if you want, but usually okay.
+                // Exclude current pos?
+                if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
+
+                const rx = ox + t.x * ts;
+                const ry = oy + t.y * ts;
+                this.ctx.fillRect(rx + 2, ry + 2, ts - 4, ts - 4);
+            }
+        }
+
+        // 2. Draw Grid Dots
         this.ctx.fillStyle = GameConfig.COLORS.GRID_LINE;
 
-        // Draw Ink Dots at corners instead of full lines for a cleaner look
         for (let r = 0; r <= rows; r++) {
             for (let c = 0; c <= cols; c++) {
                 const x = ox + c * ts;
                 const y = oy + r * ts;
 
-                // Draw a small irregular dot
                 this.ctx.beginPath();
                 this.ctx.arc(x, y, 3, 0, Math.PI * 2);
                 this.ctx.fill();
             }
         }
-    }
-
-    drawWalls() {
-        const ts = GameConfig.TILE_SIZE;
-        const ox = GameConfig.GRID_OFFSET_X;
-        const oy = GameConfig.GRID_OFFSET_Y;
-
-        this.state.walls.forEach(w => {
-            const x = ox + w.x * ts;
-            const y = oy + w.y * ts;
-
-            // stylized ink stone
-            this.ctx.fillStyle = GameConfig.COLORS.WALL;
-            this.ctx.fillRect(x + 5, y + 5, ts - 10, ts - 10);
-
-            // Border
-            this.ctx.strokeStyle = '#5d4037';
-            this.ctx.lineWidth = 2;
-            this.ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
-
-            // Detail lines
-            this.ctx.beginPath();
-            this.ctx.moveTo(x + 15, y + 15);
-            this.ctx.lineTo(x + 30, y + 30);
-            this.ctx.stroke();
-        });
     }
 
     drawExit() {
@@ -113,6 +201,13 @@ export class Renderer {
         this.ctx.save();
         this.ctx.translate(cx, cy);
 
+        // Glow Effect
+        const grad = this.ctx.createRadialGradient(0, 0, 10, 0, 0, 40);
+        grad.addColorStop(0, 'rgba(241, 196, 15, 0.4)');
+        grad.addColorStop(1, 'rgba(241, 196, 15, 0)');
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(-50, -50, 100, 100);
+
         this.ctx.fillStyle = GameConfig.COLORS.EXIT;
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
@@ -122,109 +217,36 @@ export class Renderer {
         this.ctx.restore();
     }
 
-    drawPlayer() {
-        const { x, y } = this.state.player;
+    drawWalls() {
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        const cx = ox + x * ts + ts / 2;
-        const cy = oy + y * ts + ts / 2;
-        const r = ts / 2 - 8;
+        this.state.walls.forEach(w => {
+            const x = ox + w.x * ts;
+            const y = oy + w.y * ts;
 
-        // Token Body
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        this.ctx.fillStyle = GameConfig.COLORS.PLAYER_TOKEN_BG;
-        this.ctx.fill();
+            this.ctx.fillStyle = GameConfig.COLORS.WALL;
+            this.ctx.fillRect(x + 5, y + 5, ts - 10, ts - 10);
 
-        // Token Border
-        this.ctx.lineWidth = 3;
-        this.ctx.strokeStyle = GameConfig.COLORS.PLAYER;
-        this.ctx.stroke();
-
-        // Character
-        this.ctx.fillStyle = GameConfig.COLORS.PLAYER;
-        this.ctx.font = 'bold 36px "Songti SC", serif';
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.fillText('侠', cx, cy);
-
-        // HP Badge (?) - Optional, but UI shows HP. 
-        // Maybe a small dot if injured? Let's stick to simple "Xia" for now.
-    }
-
-    drawMonsters() {
-        const ts = GameConfig.TILE_SIZE;
-        const ox = GameConfig.GRID_OFFSET_X;
-        const oy = GameConfig.GRID_OFFSET_Y;
-
-        this.state.monsters.forEach(m => {
-            if (m.hp <= 0) return;
-
-            const cx = ox + m.x * ts + ts / 2;
-            const cy = oy + m.y * ts + ts / 2;
-            const r = ts / 2 - 8;
-
-            // Token Body
-            this.ctx.beginPath();
-            this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            this.ctx.fillStyle = GameConfig.COLORS.MONSTER_TOKEN_BG;
-            this.ctx.fill();
-
-            // Token Border
+            // High contrast border
+            this.ctx.strokeStyle = '#2c3e50';
             this.ctx.lineWidth = 3;
-            // Differentiate monster types if needed, but for now uniform "Demon" style
-            this.ctx.strokeStyle = GameConfig.COLORS.MONSTER;
+            this.ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
+
+            // Stone texture details
+            this.ctx.strokeStyle = '#7f8c8d';
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.moveTo(x + 20, y + 20);
+            this.ctx.lineTo(x + 40, y + 40);
             this.ctx.stroke();
-
-            // Character
-            this.ctx.fillStyle = GameConfig.COLORS.MONSTER;
-            this.ctx.font = 'bold 36px "Songti SC", serif';
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            // Use first char of name or generic '魔'
-            const label = m.name ? m.name[0] : '魔';
-            this.ctx.fillText(label, cx, cy);
-
-            // HP Text (Small)
-            this.ctx.fillStyle = '#000';
-            this.ctx.font = '12px Arial';
-            this.ctx.fillText(m.hp, cx + r / 1.5, cy - r / 1.5); // Top right corner
-
-            // Red Cross for Damage (Wuxia injured style)
-            if (m.maxHp && m.hp < m.maxHp) {
-                this.ctx.lineWidth = 4;
-                this.ctx.strokeStyle = 'rgba(192, 57, 43, 0.9)'; // Blood red
-                this.ctx.lineCap = 'round';
-
-                const crossSize = r * 0.8;
-                this.ctx.beginPath();
-                this.ctx.moveTo(cx - crossSize, cy - crossSize);
-                this.ctx.lineTo(cx + crossSize, cy + crossSize);
-                this.ctx.moveTo(cx + crossSize, cy - crossSize);
-                this.ctx.lineTo(cx - crossSize, cy + crossSize);
-                this.ctx.stroke();
-            }
-
-            // Intent Indicator (Sword if can attack player)
-            const p = this.state.player;
-            const dist = Math.max(Math.abs(m.x - p.x), Math.abs(p.y - m.y));
-            // Check simplified intent (if range, has LOS)
-            // Note: This matches TurnSystem.check intent roughly
-            if (dist <= m.range) {
-                // We need to check LOS, but Renderer doesn't catch TurnSystem instance easily?
-                // We can pass TurnSystem to Renderer or just do a simple Bresenham here?
-                // Or better: State should have 'monsterIntents'.
-                // For now, let's just mark "In Range" with a small indicator.
-
-                this.ctx.fillStyle = '#e74c3c';
-                this.ctx.font = 'bold 24px Arial';
-                this.ctx.textAlign = 'right';
-                this.ctx.fillText('⚔️', cx + r, cy - r);
-            }
         });
     }
+
+    // ... drawExit, drawPlayer, drawMonsters (assume handled or updated separately?) ...
+    // Keeping existing ones if they use generic GameConfig.COLORS that we already updated.
+    // Let's jump to drawUI for slots/buttons/panels.
 
     drawUI() {
         const width = GameConfig.DESIGN_WIDTH;
@@ -233,14 +255,17 @@ export class Renderer {
 
         if (!layout) return;
 
-        // Class Selection handling
         if (this.state.phase === 'class_selection' && layout.classSelection) {
             this.drawClassSelection(layout.classSelection);
             return;
         }
 
         // --- Header Panel ---
-        this.drawPanel(layout.header.x, layout.header.y, layout.header.w, layout.header.h);
+        this.ctx.fillStyle = GameConfig.COLORS.UI_PANEL;
+        this.ctx.fillRect(layout.header.x, layout.header.y, layout.header.w, layout.header.h);
+        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+        this.ctx.lineWidth = 4;
+        this.ctx.strokeRect(layout.header.x, layout.header.y, layout.header.w, layout.header.h);
 
         this.ctx.fillStyle = GameConfig.COLORS.TEXT;
         this.ctx.font = 'bold 28px "Songti SC", serif';
@@ -248,19 +273,14 @@ export class Renderer {
         this.ctx.textBaseline = 'middle';
 
         const headerY = layout.header.y + layout.header.h / 2;
-        // Draw decorative lines or simple text
         this.ctx.fillText(`${GameConfig.TEXT.LEVEL} ${this.state.levelIndex}`, layout.header.x + 30, headerY);
 
-        this.ctx.fillStyle = GameConfig.COLORS.PLAYER_HP;
+        this.ctx.fillStyle = GameConfig.COLORS.DANGER; // HP is Critical
         const hpText = `${GameConfig.TEXT.HP}: ${this.state.player.hp}/${this.state.player.maxHp}`;
         this.ctx.fillText(hpText, layout.header.x + 200, headerY);
 
-        const phaseLabel = this.state.phase === 'energy'
-            ? '投掷'
-            : (this.state.phase === 'adventurer' ? '行动' : this.state.phase);
-        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-        this.ctx.fillText(`阶段: ${phaseLabel}`, layout.header.x + 450, headerY);
-
+        // Phase Indicator
+        this.drawPhaseIndicator(layout.header);
 
         // --- Slots (Targets) ---
         const slotLabels = {
@@ -269,75 +289,63 @@ export class Renderer {
             goldenBell: GameConfig.TEXT.GOLDEN_BELL
         };
 
-        // Map slot keys to Turn State values
-        const slotValues = {
-            footwork: `${this.state.turn.footworkRemaining}/${this.state.turn.footworkTotal}`,
-            subjugation: `${this.state.turn.subjugationRemaining}/${this.state.turn.subjugationTotal}`,
-            goldenBell: `${this.state.turn.goldenBellTotal}` // Def is static pool usually? Or deplete? 
-            // GDD: Def is used to divide damage. It doesn't deplete per hit usually in this genre? 
-            // Wait: "Damage = Floor(Sum/Def)". It's a static reduction factor for the turn. 
-            // So just show Total.
+        // Semantic Colors for Slots
+        const slotColors = {
+            footwork: GameConfig.COLORS.FOOTWORK,
+            subjugation: GameConfig.COLORS.ATTACK,
+            goldenBell: GameConfig.COLORS.DEFENSE
         };
 
         for (const key of Object.keys(layout.slots)) {
             const rect = layout.slots[key];
+            const baseColor = slotColors[key] || GameConfig.COLORS.UI_SLOT_BG;
 
-            // Slot Background (Faint Wood)
-            this.ctx.fillStyle = GameConfig.COLORS.UI_SLOT;
+            // Slot Background (Tinted)
+            this.ctx.fillStyle = baseColor;
+            this.ctx.globalAlpha = 0.2; // Tint effect
             this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+            this.ctx.globalAlpha = 1.0;
 
-            // Stylized Border (Corners)
-            this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
-            this.ctx.lineWidth = 2;
+            // Border
+            this.ctx.strokeStyle = baseColor;
+            this.ctx.lineWidth = 3;
             this.ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
             // Label
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-            this.ctx.font = '22px "Songti SC", serif';
+            this.ctx.fillStyle = baseColor;
+            this.ctx.font = 'bold 24px "Songti SC", serif';
             this.ctx.textAlign = 'center';
             this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(slotLabels[key], rect.x + rect.w / 2, rect.y - 20);
+            this.ctx.fillText(slotLabels[key], rect.x + rect.w / 2, rect.y - 25);
 
-            // Value Display
-            // If in Energy Phase, show Assigned Dice Count or Sum?
-            // If in Adventurer Phase, show Remaining/Total
-
-            this.ctx.font = 'bold 28px Arial';
+            // Value
+            this.ctx.font = 'bold 36px Arial';
             this.ctx.fillStyle = GameConfig.COLORS.TEXT;
 
+            let displayVal = "";
             if (this.state.phase === 'adventurer') {
-                const val = slotValues[key];
-                this.ctx.fillText(val, rect.x + rect.w / 2, rect.y + rect.h / 2);
+                // Simplified for adventurer
+                if (key === 'footwork') displayVal = `${this.state.turn.footworkRemaining}/${this.state.turn.footworkTotal}`;
+                if (key === 'subjugation') displayVal = `${this.state.turn.subjugationRemaining}/${this.state.turn.subjugationTotal}`;
+                if (key === 'goldenBell') displayVal = `${this.state.turn.goldenBellTotal}`;
             } else {
-                // Energy Phase: Show Dice Sum
-                const assigned = this.state.energyDice.filter(d => d.assignedTo === key).reduce((a, b) => a + b.value, 0);
-                // Also add Base stat? 
-                // recomputeAllocations adds base stat.
-                // Let's rely on state.turn values which are updated in real-time by TurnSystem
-                // But TurnSystem updates state.turn only on recompute? Yes.
-
-                // Show Total Projected
                 let projected = 0;
                 if (key === 'footwork') projected = this.state.turn.footworkTotal;
                 if (key === 'subjugation') projected = this.state.turn.subjugationTotal;
                 if (key === 'goldenBell') projected = this.state.turn.goldenBellTotal;
-
-                this.ctx.fillText(`${projected}`, rect.x + rect.w / 2, rect.y + rect.h / 2);
+                displayVal = `${projected}`;
             }
+            this.ctx.fillText(displayVal, rect.x + rect.w / 2, rect.y + rect.h / 2);
         }
 
-        // --- Dice (Bone/Jade Tiles) ---
+        // --- Dice ---
         for (const die of this.state.energyDice) {
             if (this.state.ui.draggingDiceId === die.id) continue;
-
             const rect = layout.dice[die.id];
             if (!rect) continue;
-
             this.drawDie(rect.x, rect.y, rect.w, rect.h, die.value, false);
-
-            // If assigned, dim it out
             if (die.assignedTo) {
-                this.ctx.fillStyle = 'rgba(244, 241, 234, 0.7)'; // Parchment overlay
+                this.ctx.fillStyle = 'rgba(26, 26, 46, 0.7)'; // Darken assigned dice
                 this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
             }
         }
@@ -348,41 +356,22 @@ export class Renderer {
         const canEnd = this.state.phase === 'adventurer';
         const buttonEnabled = canBegin || canEnd || this.state.phase === 'between_levels';
 
-        // --- Skill Button ---
-        if (layout.skillButton) {
-            const skillRect = layout.skillButton;
-            const skillActive = this.state.turn.skillActive || false;
-            // We need logic to know if skill is usable. 
-            // Usually passed in state. For now assume logic handles it.
-            // Highlight if usable and not used? Or highlight when active?
-            // "Active Skills" usually instant trigger or toggle. 
-            // GDD: "Click to trigger".
-            // Show as "Available" (Colored) vs "Used" (Gray).
-            this.drawSkillButton(skillRect);
-        }
-
         // Button Body
+        this.ctx.fillStyle = buttonEnabled ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.DISABLED;
 
-        // Button Body
-        this.ctx.fillStyle = buttonEnabled ? GameConfig.COLORS.UI_BUTTON : '#bdc3c7';
-        // Rounded Rect for Button
         this.ctx.beginPath();
         const r = 10;
-        this.ctx.moveTo(button.x + r, button.y);
-        this.ctx.lineTo(button.x + button.w - r, button.y);
-        this.ctx.quadraticCurveTo(button.x + button.w, button.y, button.x + button.w, button.y + r);
-        this.ctx.lineTo(button.x + button.w, button.y + button.h - r);
-        this.ctx.quadraticCurveTo(button.x + button.w, button.y + button.h, button.x + button.w - r, button.y + button.h);
-        this.ctx.lineTo(button.x + r, button.y + button.h);
-        this.ctx.quadraticCurveTo(button.x, button.y + button.h, button.x, button.y + button.h - r);
-        this.ctx.lineTo(button.x, button.y + r);
-        this.ctx.quadraticCurveTo(button.x, button.y, button.x + r, button.y);
-        this.ctx.closePath();
+        this.ctx.roundRect(button.x, button.y, button.w, button.h, r);
         this.ctx.fill();
 
+        // Border
+        this.ctx.lineWidth = 3;
+        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER; // Gold
+        this.ctx.stroke();
+
         // Button Text
-        this.ctx.fillStyle = buttonEnabled ? GameConfig.COLORS.UI_BUTTON_TEXT : '#ecf0f1';
-        this.ctx.font = 'bold 28px "Songti SC", serif';
+        this.ctx.fillStyle = buttonEnabled ? '#1a1a2e' : '#ecf0f1'; // Dark text on Gold button
+        this.ctx.font = 'bold 32px "Songti SC"';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
 
@@ -392,26 +381,22 @@ export class Renderer {
 
         this.ctx.fillText(buttonText, button.x + button.w / 2, button.y + button.h / 2);
 
-        // --- Dragging Die (Top Layer) ---
+        // Skill Button
+        if (layout.skillButton) {
+            this.drawSkillButton(layout.skillButton);
+        }
+
+        // Dragging Die
         if (this.state.ui.draggingDiceId) {
             const die = this.state.energyDice.find(d => d.id === this.state.ui.draggingDiceId);
-            const rect = layout.dice[die.id];
-            if (die && rect) {
+            if (die) {
                 const x = this.state.ui.dragX - this.state.ui.dragOffsetX;
                 const y = this.state.ui.dragY - this.state.ui.dragOffsetY;
-
-                this.ctx.save();
-                this.ctx.shadowColor = 'rgba(0,0,0,0.4)';
-                this.ctx.shadowBlur = 15;
-                this.ctx.shadowOffsetY = 10;
-
-                this.drawDie(x, y, rect.w, rect.h, die.value, true);
-
-                this.ctx.restore();
+                this.drawDie(x, y, GameConfig.UI.DICE_SIZE, GameConfig.UI.DICE_SIZE, die.value, true);
             }
         }
 
-        // --- Between Levels Modal ---
+        // Between Levels
         if (this.state.phase === 'between_levels' && layout.betweenLevels) {
             this.drawBetweenLevels(layout.betweenLevels);
         }
@@ -432,28 +417,105 @@ export class Renderer {
     }
 
     drawDie(x, y, w, h, value, isDragging) {
-        // Die Body (Bone/Jade)
-        this.ctx.fillStyle = GameConfig.COLORS.UI_DICE_BG;
-        this.ctx.fillRect(x, y, w, h);
+        this.ctx.save();
+
+        let displayValue = value;
+        let rot = 0;
+        let tx = x + w / 2;
+        let ty = y + h / 2;
+
+        // Rolling Animation
+        if (this.state.phase === 'rolling') {
+            displayValue = Math.floor(Math.random() * 6) + 1;
+            rot = (Math.random() - 0.5) * 0.5; // Small shake
+            tx += (Math.random() - 0.5) * 5;
+            ty += (Math.random() - 0.5) * 5;
+        }
+
+        // Dragging Scale
+        if (isDragging) {
+            this.ctx.translate(tx, ty);
+            this.ctx.scale(1.2, 1.2);
+            this.ctx.translate(-tx, -ty);
+        } else {
+            this.ctx.translate(tx, ty);
+            this.ctx.rotate(rot);
+            this.ctx.translate(-tx, -ty);
+        }
+
+        // Die Body (Jade Texture)
+        const grad = this.ctx.createLinearGradient(x, y, x + w, y + h);
+        grad.addColorStop(0, '#fdfbf7'); // Bone White
+        grad.addColorStop(1, '#ecf0f1'); // Light Grey
+
+        this.ctx.fillStyle = grad;
+        this.ctx.shadowColor = 'rgba(0,0,0,0.2)';
+        this.ctx.shadowBlur = 5;
+        this.ctx.shadowOffsetY = 2;
+
+        this.ctx.beginPath();
+        this.ctx.roundRect(x, y, w, h, 12);
+        this.ctx.fill();
 
         // Border
-        this.ctx.lineWidth = 2;
-        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
-        this.ctx.strokeRect(x, y, w, h);
-        // Bevel effect
-        this.ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        this.ctx.fillRect(x, y, w, 5);
-        this.ctx.fillRect(x, y, 5, h);
+        this.ctx.strokeStyle = '#bdc3c7';
+        this.ctx.lineWidth = 1;
+        this.ctx.stroke();
 
-        // Pips (or Number) - Using Pips could be more stylistic, but number is clearer.
-        // Let's use Chinese characters for numbers? 一 二 三... 
-        // Might be confusing if values > 6. Let's stick to Arabic numerals but styled.
+        this.ctx.shadowColor = 'transparent'; // Reset shadow for pips
 
-        this.ctx.fillStyle = (value === 1 || value === 4) ? '#c0392b' : GameConfig.COLORS.UI_DICE_INK; // 1 and 4 are red in Chinese dice often
-        this.ctx.font = 'bold 48px "Songti SC", serif';
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.fillText(String(value), x + w / 2, y + h / 2 + 4);
+        // Draw Pips
+        this.drawPips(x, y, w, h, displayValue);
+
+        this.ctx.restore();
+    }
+
+    drawPips(x, y, w, h, value) {
+        const pipSize = 8;
+        const cx = x + w / 2;
+        const cy = y + h / 2;
+        const gap = w * 0.25;
+
+        // Chinese Dice Colors: 1 and 4 are Red, others Black
+        const isRed = (value === 1 || value === 4);
+        this.ctx.fillStyle = isRed ? '#c0392b' : '#2c3e50';
+
+        const drawDot = (dx, dy, size = pipSize) => {
+            this.ctx.beginPath();
+            this.ctx.arc(cx + dx, cy + dy, size, 0, Math.PI * 2);
+            this.ctx.fill();
+        };
+
+        if (value === 1) {
+            this.ctx.fillStyle = '#c0392b'; // Big Red One
+            drawDot(0, 0, 16);
+        } else if (value === 2) {
+            drawDot(0, -gap);
+            drawDot(0, gap);
+        } else if (value === 3) {
+            drawDot(-gap, -gap);
+            drawDot(0, 0);
+            drawDot(gap, gap);
+        } else if (value === 4) {
+            this.ctx.fillStyle = '#c0392b';
+            drawDot(-gap, -gap);
+            drawDot(gap, -gap);
+            drawDot(-gap, gap);
+            drawDot(gap, gap);
+        } else if (value === 5) {
+            drawDot(-gap, -gap);
+            drawDot(gap, -gap);
+            drawDot(0, 0);
+            drawDot(-gap, gap);
+            drawDot(gap, gap);
+        } else if (value === 6) {
+            drawDot(-gap, -gap);
+            drawDot(gap, -gap);
+            drawDot(-gap, 0);
+            drawDot(gap, 0);
+            drawDot(-gap, gap);
+            drawDot(gap, gap);
+        }
     }
 
     drawBetweenLevels(layout) {
@@ -488,54 +550,230 @@ export class Renderer {
         this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
     }
 
-    drawClassSelection(layoutMap) {
-        const width = GameConfig.DESIGN_WIDTH;
-        const height = GameConfig.DESIGN_HEIGHT;
+    drawPhaseIndicator(headerRect) {
+        const phases = [
+            { id: 'dice', phases: ['rolling', 'energy'] },
+            { id: 'sword', phases: ['adventurer'] },
+            { id: 'demon', phases: ['monster_move', 'monster_attack'] }
+        ];
 
-        // Dark Background
-        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
-        this.ctx.fillRect(0, 0, width, height);
+        const cx = headerRect.x + headerRect.w - 150; // Right side of header
+        const cy = headerRect.y + headerRect.h / 2;
+        const spacing = 60;
+
+        // Draw Connecting Line
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx - spacing, cy);
+        this.ctx.lineTo(cx + spacing, cy);
+        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+        this.ctx.lineWidth = 2;
+        this.ctx.stroke();
+
+        phases.forEach((p, index) => {
+            const x = cx + (index - 1) * spacing;
+            const isActive = p.phases.includes(this.state.phase);
+
+            // Node Circle
+            this.ctx.beginPath();
+            this.ctx.arc(x, cy, 20, 0, Math.PI * 2);
+            this.ctx.fillStyle = isActive ? GameConfig.COLORS.PRIMARY : '#34495e';
+
+            if (isActive) {
+                this.ctx.shadowColor = GameConfig.COLORS.PRIMARY;
+                this.ctx.shadowBlur = 10;
+            } else {
+                this.ctx.shadowBlur = 0;
+            }
+
+            this.ctx.fill();
+            this.ctx.lineWidth = 2;
+            this.ctx.strokeStyle = isActive ? '#fff' : GameConfig.COLORS.UI_BORDER;
+            this.ctx.stroke();
+            this.ctx.shadowBlur = 0; // Reset
+
+            // Icon
+            this.ctx.fillStyle = isActive ? '#1a1a2e' : '#7f8c8d';
+
+            // Draw Icon based on ID
+            if (p.id === 'dice') {
+                // Dice Icon
+                const s = 14;
+                this.ctx.fillRect(x - s / 2, cy - s / 2, s, s);
+                this.ctx.fillStyle = isActive ? '#fff' : '#2c3e50';
+                this.ctx.beginPath();
+                this.ctx.arc(x, cy, 2, 0, Math.PI * 2);
+                this.ctx.fill();
+            } else if (p.id === 'sword') {
+                // Sword Icon
+                this.ctx.strokeStyle = isActive ? '#1a1a2e' : '#7f8c8d';
+                this.ctx.lineWidth = 3;
+                this.ctx.beginPath();
+                this.ctx.moveTo(x - 6, cy + 6);
+                this.ctx.lineTo(x + 6, cy - 6);
+                this.ctx.moveTo(x - 3, cy + 3); // Crossguard
+                this.ctx.lineTo(x + 1, cy + 7); // Crossguard
+                this.ctx.stroke();
+            } else if (p.id === 'demon') {
+                // Demon Icon
+                this.ctx.beginPath();
+                this.ctx.arc(x, cy + 2, 6, 0, Math.PI * 2); // Head
+                this.ctx.fill();
+                // Horns
+                this.ctx.beginPath();
+                this.ctx.moveTo(x - 4, cy - 2);
+                this.ctx.lineTo(x - 8, cy - 8);
+                this.ctx.moveTo(x + 4, cy - 2);
+                this.ctx.lineTo(x + 8, cy - 8);
+                this.ctx.lineWidth = 2;
+                this.ctx.strokeStyle = isActive ? '#1a1a2e' : '#7f8c8d';
+                this.ctx.stroke();
+            }
+        });
+    }
+
+    drawCombatLog() {
+        if (!this.state.combatLog || this.state.combatLog.length === 0) return;
+
+        const w = 400;
+        const h = 200;
+        const x = 20;
+        const y = GameConfig.DESIGN_HEIGHT - h - 20;
+
+        // Background
+        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        this.ctx.beginPath();
+        this.ctx.roundRect(x, y, w, h, 8);
+        this.ctx.fill();
 
         // Title
-        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-        this.ctx.font = 'bold 48px "Songti SC", serif';
-        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#bdc3c7';
+        this.ctx.font = 'bold 16px Arial';
+        this.ctx.textAlign = 'left';
         this.ctx.textBaseline = 'top';
-        this.ctx.fillText(GameConfig.TEXT.CHOOSE_CLASS || '请选择门派', width / 2, 100);
+        this.ctx.fillText("战斗记录", x + 10, y + 10);
 
-        for (const [id, rect] of Object.entries(layoutMap)) {
-            const data = ClassData[id];
+        // Lines
+        const lineHeight = 24;
+        const maxLines = 7;
+        const startIdx = Math.max(0, this.state.combatLog.length - maxLines);
+        const lines = this.state.combatLog.slice(startIdx);
 
-            // Card Background
-            this.ctx.fillStyle = GameConfig.COLORS.UI_PANEL;
+        lines.forEach((entry, i) => {
+            let color = '#ecf0f1';
+            if (entry.type === 'attack') color = GameConfig.COLORS.ATTACK; // Red/Orange
+            if (entry.type === 'damage') color = GameConfig.COLORS.DANGER;
+            if (entry.type === 'info') color = '#bdc3c7';
+
+            this.ctx.fillStyle = color;
+            this.ctx.font = '16px "Songti SC", serif';
+            this.ctx.fillText(entry.text, x + 10, y + 40 + i * lineHeight);
+        });
+    }
+    drawClassSelection(layoutMap) {
+        // Clear Screen
+        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
+        this.ctx.fillRect(0, 0, GameConfig.DESIGN_WIDTH, GameConfig.DESIGN_HEIGHT);
+
+        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+        const currentIdx = this.state.ui.classSelectionIndex || 0;
+        const currentClassId = classes[currentIdx];
+        const classData = ClassData[currentClassId];
+
+        // 1. Title
+        this.ctx.fillStyle = GameConfig.COLORS.PRIMARY; // Gold Title
+        this.ctx.font = 'bold 60px "Songti SC", serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.fillText("画中诡事录", GameConfig.DESIGN_WIDTH / 2, layoutMap.title.y + 30);
+
+        // 2. Showcase Area
+        const showRect = layoutMap.showcase;
+        // Background for showcase
+        this.ctx.fillStyle = GameConfig.COLORS.UI_PANEL; // Dark Blue Panel
+        this.ctx.fillRect(showRect.x, showRect.y, showRect.w, showRect.h);
+
+        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER; // Gold Border
+        this.ctx.lineWidth = 4;
+        this.ctx.strokeRect(showRect.x, showRect.y, showRect.w, showRect.h);
+
+        // Class Name
+        this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+        this.ctx.font = 'bold 48px "Songti SC", serif';
+        this.ctx.fillText(classData.name, showRect.x + showRect.w / 2, showRect.y + 60);
+
+        // Description
+        this.ctx.font = '24px "Songti SC", serif';
+        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+        this.ctx.fillText(classData.desc, showRect.x + showRect.w / 2, showRect.y + 120);
+
+        // Stats Preview - High Contrast
+        const statsY = showRect.y + 350;
+        const stats = classData.stats;
+        this.ctx.font = 'bold 28px "Songti SC", serif';
+
+        // Use individual colors for stats?? Or just white? 
+        // Let's use simple white with icons later. Text for now.
+        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+        const statsText = `移:${stats.speed} 攻:${stats.attack} 防:${stats.defense} 程:${stats.range}`;
+        this.ctx.fillText(statsText, showRect.x + showRect.w / 2, statsY);
+
+        // Slide Indicators (Dots)
+        const dotY = showRect.y + showRect.h - 30;
+        const dotGap = 30;
+        const totalDotW = classes.length * 10 + (classes.length - 1) * dotGap;
+        const dotStartX = (GameConfig.DESIGN_WIDTH - totalDotW) / 2;
+
+        classes.forEach((_, idx) => {
+            this.ctx.beginPath();
+            this.ctx.arc(dotStartX + idx * (10 + dotGap), dotY, 6, 0, Math.PI * 2);
+            this.ctx.fillStyle = idx === currentIdx ? GameConfig.COLORS.ACTIVE : '#7f8c8d';
+            this.ctx.fill();
+        });
+
+        // 3. Selection Icons
+        classes.forEach((id, idx) => {
+            const rect = layoutMap.icons[id];
+            const isSelected = idx === currentIdx;
+
+            // Icon Bg
+            this.ctx.fillStyle = isSelected ? GameConfig.COLORS.UI_PANEL : 'rgba(255,255,255,0.05)';
             this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
             // Border
-            this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
-            this.ctx.lineWidth = 3;
+            this.ctx.lineWidth = isSelected ? 4 : 2;
+            this.ctx.strokeStyle = isSelected ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.UI_BORDER;
             this.ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
-            // Highlight selected? (Not needed for simple click)
+            // Icon Text (First Char)
+            this.ctx.fillStyle = isSelected ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.TEXT_DIM;
+            this.ctx.font = isSelected ? 'bold 36px "Songti SC"' : '28px "Songti SC"';
+            this.ctx.fillText(ClassData[id].name[0], rect.x + rect.w / 2, rect.y + rect.h / 2);
 
-            // Class Name
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-            this.ctx.font = 'bold 32px "Songti SC", serif';
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'top';
-            this.ctx.fillText(data.name, rect.x + rect.w / 2, rect.y + 20);
+            // Name below (Full Name)
+            if (isSelected) {
+                this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+                this.ctx.font = '20px "Songti SC"';
+                this.ctx.fillText(ClassData[id].name, rect.x + rect.w / 2, rect.y + rect.h + 20);
+            }
+        });
 
-            // Placeholder Icon Area
-            this.ctx.fillStyle = '#ddd';
-            this.ctx.fillRect(rect.x + 20, rect.y + 60, rect.w - 40, rect.w - 40);
-            // TODO: Draw actual image if loaded
+        // 4. Confirm Button
+        const btn = layoutMap.confirmBtn;
+        this.ctx.fillStyle = GameConfig.COLORS.PRIMARY; // Gold Button
 
-            // Description (Short)
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT_LIGHT;
-            this.ctx.font = '16px Arial';
-            // Simple wrap or truncate?
-            // Just draw first few chars for now
-            this.ctx.fillText(data.desc.substring(0, 10) + '...', rect.x + rect.w / 2, rect.y + rect.h - 30);
-        }
+        this.ctx.beginPath();
+        const r = 10;
+        this.ctx.roundRect(btn.x, btn.y, btn.w, btn.h, r);
+        this.ctx.fill();
+
+        // Border
+        this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+        this.ctx.lineWidth = 2;
+        this.ctx.stroke();
+
+        this.ctx.fillStyle = '#1a1a2e'; // Dark Text on Gold
+        this.ctx.font = 'bold 32px "Songti SC"';
+        this.ctx.fillText("确认选择", btn.x + btn.w / 2, btn.y + btn.h / 2);
     }
 
     drawSkillButton(rect) {

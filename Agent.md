@@ -161,6 +161,38 @@ Prevention checklist (use before merging rendering-related changes):
 - **Bottom Area**:
   - Utilizing the bottom half for controls (Dice Pool, Slots, Actions).
   - Arrange in multiple rows to maximize touch targets.
-- **Z-Index / Layering**:
-  - Dragging elements (Dice) MUST have the highest Z-index/draw order.
-  - They should never be occluded by slots, inputs, or other UI panels.
+  - **Z-Index / Layering**:
+    - Dragging elements (Dice) MUST have the highest Z-index/draw order.
+    - They should never be occluded by slots, inputs, or other UI panels.
+
+## WeChat Mini Game Input Constraints
+
+### Touch-Only Interaction (No Mouse/Hover)
+- **Platform**: WeChat Mini Game runs on mobile devices ONLY.
+- **Constraints**:
+  - ❌ NO mouse hover states
+  - ❌ NO cursor-based "preview" interactions
+  - ❌ NO right-click context menus
+  - ✅ Only tap, double-tap, long-press, and swipe gestures
+
+### Design Implications:
+- **Visual Feedback**:
+  - Cannot show "hover highlights" for grid tiles or buttons
+  - Must use **tap-to-select** + persistent highlight instead
+  - Consider "selected tile glow" or "outline" to show current selection
+  
+- **Alternative Solutions**:
+  - **Tap tile once**: Show movement range (green overlay)
+  - **Tap tile again**: Execute move
+  - **Long-press**: Show detailed stats/info
+  - **Swipe on class cards**: Navigate between class options
+
+- **No Tooltip Hover**:
+  - Replace hover tooltips with **tap-to-expand info panels**
+  - Or use **floating info buttons** (ⓘ icon) for details
+
+### Implementation Checklist:
+- [ ] DO NOT implement any `onhover` / `mouseover` event handlers
+- [ ] DO NOT design UI that requires hover to reveal information
+- [ ] DO provide clear tap affordances (buttons, cards should look tappable)
+- [ ] DO use tap-based selection + confirmation patterns

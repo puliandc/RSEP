@@ -20,6 +20,14 @@ console.log(`Player at (${state.player.x}, ${state.player.y})`);
 console.log("Starting Turn...");
 turnSystem.startTurn();
 
+// Wait for Rolling Phase
+if (state.phase === 'rolling') {
+    console.log("Waiting for dice roll...");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    turnSystem.update();
+}
+
+console.log("Turn Started. Energy Dice:", state.energyDice.map(d => d.value));
 if (!Array.isArray(state.energyDice) || state.energyDice.length !== 3) {
     throw new Error("Energy dice roll failed: expected 3 dice");
 }
@@ -57,5 +65,12 @@ const losAxis = turnSystem.hasLineOfSight(0, 0, 0, 5);
 const losDiag = turnSystem.hasLineOfSight(0, 0, 1, 1);
 if (losAxis !== true) throw new Error("LOS axis-aligned should be true in empty path");
 if (losDiag !== true) throw new Error("LOS diagonal should be true in open space (Brensenham)");
+
+// 7. End Turn & Phase Cycle
+console.log("Testing End Turn...");
+turnSystem.executeEndTurn();
+if (state.phase !== 'rolling' && state.phase !== 'game_over') {
+    throw new Error(`Phase Cycle failed: Expected 'rolling' (next turn) but got ${state.phase}`);
+}
 
 console.log("Verification Passed!");

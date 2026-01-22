@@ -6,13 +6,19 @@ export const GameConfig = {
     // Canvas & Grid (Adapted for 750px width)
     TILE_SIZE: 100,
     GRID_OFFSET_X: 75, // (750 - 6 * 100) / 2
-    GRID_OFFSET_Y: 200,
+    GRID_OFFSET_Y: 180,
 
     // UI Layout Constants
     UI: {
-        HEADER_HEIGHT: 140, // Increased for safe area
-        BOTTOM_AREA_HEIGHT: 500, // Bottom area for controls
-        MARGIN: 30,
+        HEADER_Y: 60,
+        HEADER_HEIGHT: 100,
+
+        // Bottom Area Constants (Fixed positions for 750x1334)
+        BOTTOM_UI_START: 850,
+        DICE_ROW_Y: 900,
+        SLOT_ROW_Y: 1030,
+        BUTTON_Y: 1170,
+
         DICE_SIZE: 100,
         DICE_GAP: 24,
         SLOT_WIDTH: 160,
@@ -25,46 +31,82 @@ export const GameConfig = {
         SKILL_BUTTON_SIZE: 80,
 
         // Class Selection specific
-        CLASS_CARD_WIDTH: 140,
-        CLASS_CARD_HEIGHT: 200,
-        CLASS_CARD_GAP: 10
+        CLASS_TITLE_Y: 80,
+        CLASS_SHOWCASE_Y: 200,
+        CLASS_SHOWCASE_HEIGHT: 500,
+        CLASS_SHOWCASE_WIDTH: 400, // Central display width
+
+        CLASS_SELECTION_Y: 950,
+        CLASS_ICON_SIZE: 100, // 100x120 roughly
+        CLASS_ICON_GAP: 20,
+
+        CLASS_CONFIRM_Y: 1150
     },
 
-    // Colors (Wuxia / Ink Wash Style)
+    // Colors (Bold Wuxia / High Contrast)
     COLORS: {
-        BACKGROUND: '#f4f1ea', // Rice paper / Parchment
+        // === Base Colors ===
+        BACKGROUND: '#1a1a2e',      // Deep Blue/Black (High Contrast)
+        BACKGROUND_OVERLAY: '#0f3460', // Panel Deep Blue
+        TEXT: '#eaeaea',            // Bright White/Grey
+        TEXT_DIM: '#aaa',           // Dim Grey
 
-        // Grid
-        GRID_LINE: 'rgba(60, 60, 60, 0.1)', // Faint ink
+        // === Function Colors ===
+        PRIMARY: '#d4af37',         // Gold - Primary Action/Confirm
+        SUCCESS: '#2ecc71',         // Green - Success/Heal
+        WARNING: '#f39c12',         // Orange - Warning
+        DANGER: '#e74c3c',          // Red - Danger/Low HP
+        INFO: '#3498db',            // Blue - Info
+
+        // === State Colors ===
+        ACTIVE: '#f1c40f',          // Bright Yellow - Active/Highlight
+        DISABLED: '#7f8c8d',        // Grey - Disabled
+        SELECTED: '#9b59b6',        // Purple - Selected
+        HOVER: 'rgba(212,175,55,0.3)', // Gold Tint
+
+        // === Attribute Colors (High Saturation) ===
+        FOOTWORK: '#1abc9c',        // Cyan - Movement
+        ATTACK: '#e74c3c',          // Vermilion - Attack
+        DEFENSE: '#3498db',         // Blue - Defense
+        RANGE: '#9b59b6',           // Purple - Range
+
+        // === Entity Colors ===
+        PLAYER: '#d4af37',          // Gold (Hero)
+        PLAYER_TOKEN_BG: '#16213e',
+        PLAYER_HP: '#e74c3c',
+
+        MONSTER: '#8e44ad',
+        MONSTER_TOKEN_BG: '#ecf0f1',
+
+        MONSTER_FAST: '#e67e22',    // Orange
+        MONSTER_RANGED: '#8e44ad',  // Purple
+        MONSTER_TANK: '#34495e',    // Dark Grey
+        MONSTER_BOSS: '#c0392b',    // Deep Red
+
+        // === Environment ===
+        WALL: '#95a5a6',            // Stone Grey
+        GRID_LINE: 'rgba(255, 255, 255, 0.1)', // Light ink/chalk on dark
         GRID_BG: 'transparent',
+        EXIT: '#f1c40f',            // Gold Light
 
-        // Entities
-        PLAYER: '#2c3e50', // Ink Black (representing the hero)
-        PLAYER_TOKEN_BG: '#ffffff',
-        PLAYER_HP: '#c0392b', // Blood/Seal Red
+        // === UI Specific ===
+        UI_PANEL: '#16213e',        // Dark Panel
+        UI_BORDER: '#d4af37',       // Gold Border
+        UI_SLOT_BG: 'rgba(255,255,255,0.05)',
 
-        MONSTER: '#8e44ad', // Purple/Dark styling for monsters, distinct from player
-        MONSTER_TOKEN_BG: '#fdfefe',
+        UI_DICE_BG: '#ecf0f1',      // Bone White
+        UI_DICE_INK: '#2c3e50',     // Ink Black
+        UI_DICE_SELECTED: '#f1c40f',// Gold Glow
 
-        // Environment
-        WALL: '#7f8c8d', // Ink wash gray stone
-        EXIT: '#27ae60', // Bamboo Green
+        UI_BUTTON: '#0f3460',       // Deep Blue Button
+        UI_BUTTON_TEXT: '#f1c40f',  // Gold Text
 
-        // UI
-        UI_PANEL: '#fdfbf7', // Light parchment
-        UI_BORDER: '#5d4037', // Wood/Dark Brown
-        UI_SLOT: 'rgba(93, 64, 55, 0.1)', // Faint wood tint
-
-        UI_DICE_BG: '#ecf0f1', // Bone/Jade white
-        UI_DICE_INK: '#2c3e50', // Ink text on dice
-        UI_DICE_SELECTED: '#f1c40f', // Gold highlight
-
-        // Interactables
-        UI_BUTTON: '#34495e',
-        UI_BUTTON_TEXT: '#f1c40f', // Gold text on dark button
-
-        TEXT: '#2c3e50', // Ink
-        TEXT_LIGHT: '#7f8c8d'
+        // === Toast Colors ===
+        TOAST_INFO: '#3498db',
+        TOAST_SUCCESS: '#2ecc71',
+        TOAST_WARNING: '#f39c12',
+        TOAST_ERROR: '#e74c3c',
+        TOAST_SPECIAL: '#d4af37'
     },
 
     // Text Localization (CN)
