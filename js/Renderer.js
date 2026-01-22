@@ -149,6 +149,100 @@ export class Renderer {
         this.ctx = mainCtx; // Restore
     }
 
+    drawPlayer() {
+        const p = this.state.player;
+        if (p.hp <= 0) return;
+
+        const ts = GameConfig.TILE_SIZE;
+        const ox = GameConfig.GRID_OFFSET_X;
+        const oy = GameConfig.GRID_OFFSET_Y;
+
+        const cx = ox + p.x * ts + ts / 2;
+        const cy = oy + p.y * ts + ts / 2;
+        const r = ts / 2 - 5;
+
+        // Player Circle (六扇门)
+        this.ctx.beginPath();
+        this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        this.ctx.fillStyle = GameConfig.COLORS.PLAYER || '#3498db';
+        this.ctx.fill();
+
+        this.ctx.strokeStyle = '#fff';
+        this.ctx.lineWidth = 3;
+        this.ctx.stroke();
+
+        // Player Icon/Text
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = 'bold 32px "Songti SC", serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.fillText('官', cx, cy);
+    }
+
+    drawMonsters() {
+        const ts = GameConfig.TILE_SIZE;
+        const ox = GameConfig.GRID_OFFSET_X;
+        const oy = GameConfig.GRID_OFFSET_Y;
+
+        this.state.monsters.forEach(m => {
+            if (m.hp <= 0) return;
+
+            const cx = ox + m.x * ts + ts / 2;
+            const cy = oy + m.y * ts + ts / 2;
+            const r = ts / 2 - 5;
+
+            // Monster Circle
+            this.ctx.beginPath();
+            this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            this.ctx.fillStyle = GameConfig.COLORS.MONSTER || '#e74c3c';
+            this.ctx.fill();
+
+            this.ctx.strokeStyle = '#2c3e50';
+            this.ctx.lineWidth = 3;
+            this.ctx.stroke();
+
+            // Monster Icon
+            this.ctx.fillStyle = '#fff';
+            this.ctx.font = 'bold 28px "Songti SC", serif';
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'middle';
+            this.ctx.fillText(m.name ? m.name[0] : '怪', cx, cy);
+
+            // HP Bar
+            const barW = ts - 10;
+            const barH = 6;
+            const barX = cx - barW / 2;
+            const barY = cy + r + 5;
+
+            this.ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            this.ctx.fillRect(barX, barY, barW, barH);
+
+            const hpPercent = m.hp / m.maxHp;
+            this.ctx.fillStyle = hpPercent > 0.5 ? '#27ae60' : (hpPercent > 0.25 ? '#f39c12' : '#e74c3c');
+            this.ctx.fillRect(barX, barY, barW * hpPercent, barH);
+
+            // Intent Indicator
+            if (m.intent) {
+                const ix = cx + r;
+                const iy = cy - r;
+                const topY = cy - r - 20;
+
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'bottom';
+
+                if (m.intent.type === 'attack') {
+                    this.ctx.font = 'bold 20px Arial';
+                    this.ctx.fillStyle = GameConfig.COLORS.DANGER;
+                    this.ctx.fillText('⚔️ ' + m.intent.value, cx, topY);
+                } else if (m.intent.type === 'move') {
+                    this.ctx.font = 'bold 20px Arial';
+                    this.ctx.fillStyle = '#f1c40f';
+                    this.ctx.fillText('👣', cx, topY);
+                }
+            }
+        });
+    }
+
     drawGrid() {
         const { rows, cols } = this.state.grid;
         const ts = GameConfig.TILE_SIZE;
