@@ -455,7 +455,7 @@ export class Renderer {
 
         this.ctx.beginPath();
         const r = 10;
-        this.ctx.roundRect(button.x, button.y, button.w, button.h, r);
+        this.ctx.roundRect(button.x, button.y, button.w, button.h, [r]);
         this.ctx.fill();
 
         // Border
@@ -548,7 +548,7 @@ export class Renderer {
         this.ctx.shadowOffsetY = 2;
 
         this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, 12);
+        this.ctx.roundRect(x, y, w, h, [12]);
         this.ctx.fill();
 
         // Border
@@ -736,7 +736,7 @@ export class Renderer {
         // Background
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
         this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, 8);
+        this.ctx.roundRect(x, y, w, h, [8]);
         this.ctx.fill();
 
         // Title
@@ -857,7 +857,7 @@ export class Renderer {
 
         this.ctx.beginPath();
         const r = 10;
-        this.ctx.roundRect(btn.x, btn.y, btn.w, btn.h, r);
+        this.ctx.roundRect(btn.x, btn.y, btn.w, btn.h, [r]);
         this.ctx.fill();
 
         // Border

@@ -47,7 +47,10 @@ export class GameState {
             dragX: 0,
             dragY: 0,
             dragOffsetX: 0,
-            dragOffsetY: 0
+            dragOffsetY: 0,
+            classSelectionIndex: 0,
+            isSliding: false,
+            slideStartX: 0
         };
 
         this.combatLog = [];

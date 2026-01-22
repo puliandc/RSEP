@@ -6,6 +6,7 @@ import { InputManager } from './InputManager.js';
 import { LevelData } from './levels/LevelData.js';
 import { ToastManager } from './ToastManager.js';
 import { AnimationManager } from './AnimationManager.js';
+import { ClassData } from './ClassSystem.js';
 
 export default class Main {
     constructor() {
@@ -282,6 +283,48 @@ export default class Main {
                 }
             }
         }
+        // Handle Class Selection FIRST (before primaryButton which may overlap)
+        if (this.gameState.phase === 'class_selection') {
+            const classLayout = layout.classSelection;
+            if (classLayout) {
+                const confirmBtn = classLayout.confirmBtn;
+
+                // 1. Check Icons
+                for (const [id, rect] of Object.entries(classLayout.icons)) {
+                    if (this.hitTestRect(x, y, rect)) {
+                        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                        const idx = classes.indexOf(id);
+                        if (idx !== -1) {
+                            this.gameState.ui.classSelectionIndex = idx;
+                            console.log("Selected preview:", id);
+                        }
+                        return true;
+                    }
+                }
+
+                // 2. Check Confirm Button
+                if (confirmBtn && this.hitTestRect(x, y, confirmBtn)) {
+                    console.log('[Class Selection] Confirm button clicked at', x, y);
+                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                    const currentIdx = this.gameState.ui.classSelectionIndex;
+                    console.log('[Class Selection] Current index:', currentIdx);
+                    if (currentIdx >= 0 && currentIdx < classes.length) {
+                        console.log('[Class Selection] Calling verifyAndSelectClass with:', classes[currentIdx]);
+                        this.verifyAndSelectClass(classes[currentIdx]);
+                    }
+                    return true;
+                }
+
+                // 3. Initiate Slide (Touch Start) on Showcase area
+                if (classLayout.showcase && this.hitTestRect(x, y, classLayout.showcase)) {
+                    this.gameState.ui.isSliding = true;
+                    this.gameState.ui.slideStartX = x;
+                    return true;
+                }
+            }
+            // If no class selection element was hit, don't allow other actions
+            return false;
+        }
 
         if (layout.primaryButton && this.hitTestRect(x, y, layout.primaryButton)) {
             if (this.gameState.phase === 'energy') {
@@ -307,42 +350,6 @@ export default class Main {
             const choice = this.hitTestBetweenLevelChoice(x, y);
             if (choice) {
                 this.applyBetweenLevelChoice(choice);
-                return true;
-            }
-        }
-
-        if (this.gameState.phase === 'class_selection') {
-            const classLayout = layout.classSelection;
-            const confirmBtn = classLayout.confirmBtn;
-
-            // 1. Check Icons
-            for (const [id, rect] of Object.entries(classLayout.icons)) {
-                if (this.hitTestRect(x, y, rect)) {
-                    // Update index based on ID
-                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
-                    const idx = classes.indexOf(id);
-                    if (idx !== -1) {
-                        this.gameState.ui.classSelectionIndex = idx;
-                        console.log("Selected preview:", id);
-                    }
-                    return true;
-                }
-            }
-
-            // 2. Check Confirm Button
-            if (this.hitTestRect(x, y, confirmBtn)) {
-                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
-                const currentIdx = this.gameState.ui.classSelectionIndex;
-                if (currentIdx >= 0 && currentIdx < classes.length) {
-                    this.verifyAndSelectClass(classes[currentIdx]);
-                }
-                return true;
-            }
-
-            // 3. Initiate Slide (Touch Start) on Showcase area
-            if (this.hitTestRect(x, y, classLayout.showcase)) {
-                this.gameState.ui.isSliding = true;
-                this.gameState.ui.slideStartX = x;
                 return true;
             }
         }
@@ -397,9 +404,26 @@ export default class Main {
 
     verifyAndSelectClass(classId) {
         console.log("Selected Class:", classId);
+
+        // Apply class data to player
+        const classData = ClassData[classId];
+        if (!classData) {
+            console.error("Invalid class ID:", classId);
+            return;
+        }
+
         this.gameState.player.class = classId;
+        this.gameState.player.baseSpeed = classData.stats.speed;
+        this.gameState.player.baseAttack = classData.stats.attack;
+        this.gameState.player.baseDefense = classData.stats.defense;
+        this.gameState.player.baseRange = classData.stats.range;
+
+        console.log("Applied class stats:", classData.stats);
+
+        // Start the game
         this.turnSystem.startTurn();
     }
+
 
     onPointerMove(x, y) {
         // Class Selection Slide
