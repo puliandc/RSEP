@@ -126,6 +126,15 @@ export class TurnSystem {
 
         if (!allowed) return false;
 
+        // Rule: Each slot can only have one die
+        const existingDie = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
+        if (existingDie) {
+            if (this.state.toastManager) {
+                this.state.toastManager.show("每个属性框只能放一颗骰子！", "warning");
+            }
+            return false;
+        }
+
         // Capture previous values for animation
         const prevVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
 
@@ -196,8 +205,25 @@ export class TurnSystem {
     }
 
     beginAdventurerPhase() {
+        // Rule: Must assign all dice to different slots
+        const hasFootwork = this.state.energyDice.some(d => d.assignedTo === 'footwork');
+        const hasSubjugation = this.state.energyDice.some(d => d.assignedTo === 'subjugation');
+        const hasGoldenBell = this.state.energyDice.some(d => d.assignedTo === 'goldenBell');
         const allAssigned = this.state.energyDice.every(d => d.assignedTo);
-        if (!allAssigned) return false;
+
+        if (!allAssigned) {
+            if (this.state.toastManager) {
+                this.state.toastManager.show("请先分配所有骰子！", "warning");
+            }
+            return false;
+        }
+
+        if (!hasFootwork || !hasSubjugation || !hasGoldenBell) {
+            if (this.state.toastManager) {
+                this.state.toastManager.show("每个属性框必须放一颗骰子！", "warning");
+            }
+            return false;
+        }
 
         this.state.phase = 'adventurer';
         this.state.turn.footworkRemaining = this.state.turn.footworkTotal;
