@@ -45,6 +45,7 @@ export default class Main {
 
         this.gameState = new GameState();
         this.gameState.toastManager = new ToastManager(); // Initialize ToastManager
+        this.gameState.animationManager = new AnimationManager(); // Initialize AnimationManager
         this.turnSystem = new TurnSystem(this.gameState);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState);
@@ -415,11 +416,9 @@ export default class Main {
         }
 
         if (choice === 'heal') {
-            // Option 1: Full Heal, No Upgrade
             this.gameState.player.hp = this.gameState.player.maxHp;
             this.gameState.toastManager.show("生命值已完全恢复", 'success');
         } else if (choice.startsWith('upg_')) {
-            // Option 2: Upgrade Attribute, No Heal
             if (choice === 'upg_speed') {
                 this.gameState.player.baseSpeed += 1;
                 this.gameState.toastManager.show("移动速度 +1", 'success');
@@ -433,7 +432,6 @@ export default class Main {
                 this.gameState.player.baseRange += 1;
                 this.gameState.toastManager.show("射程 +1", 'success');
             }
-            // Reset upgrade mode
             this.gameState.ui.upgradeMode = false;
         } else {
             return false;
