@@ -81,8 +81,13 @@ export class TurnSystem {
         // Check for saved die (Paladin skill)
         let dice = [];
         if (this.state.savedDie) {
-            dice.push(this.state.savedDie);
+            dice.push({ ...this.state.savedDie, isSaved: true });
             this.state.savedDie = null;
+            
+            if (this.state.toastManager) {
+                this.state.toastManager.show("【苦行僧】保留骰子生效", 'special');
+            }
+
             // Roll 2 more
             dice.push({ id: 'd2', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
             dice.push({ id: 'd3', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
@@ -342,6 +347,9 @@ export class TurnSystem {
                 const val = Math.min(6, maxRem);
                 this.state.savedDie = { id: 'saved', value: val, assignedTo: null };
                 console.log("Paladin stored die:", val);
+                if (this.state.toastManager) {
+                    this.state.toastManager.show(`保留了点数为 ${val} 的骰子`, 'info');
+                }
             }
         }
 
@@ -370,71 +378,63 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            const distToPlayer = Math.max(Math.abs(monster.x - player.x), Math.abs(monster.y - player.y));
-            const hasLOS = this.hasLineOfSight(monster.x, monster.y, player.x, player.y);
+            // Spider and Boss move twice (Fast trait)
+            const moveCount = (monster.type === 'spider' || monster.type === 'boss') ? 2 : 1;
 
-            // AI Logic:
-            // 1. If can attack (Range >= dist && LOS), do not move? 
-            //    Or try to move to "Max Range" (Kite)?
-            //    GDD says: "Priority: Move to Max Range position (Kite)".
+            for (let i = 0; i < moveCount; i++) {
+                const distToPlayer = Math.max(Math.abs(monster.x - player.x), Math.abs(monster.y - player.y));
+                const hasLOS = this.hasLineOfSight(monster.x, monster.y, player.x, player.y);
 
-            // If already at good range/LOS, maybe stay?
-            // But if we can improve position (e.g. get to exactly max range), move.
+                if (monster.type !== 'skeleton' && monster.range === 1 && distToPlayer <= 1 && hasLOS) break;
 
-            // Simple approach: Generate all reachable tiles (cost <= 3? NO, Monster speed is same as player?
-            // GDD: "Move cost same as player (2/3)". Monsters usually have 1 action of movement?
-            // Let's assume they have limited movement "points" or just "Move 1 tile"?
-            // GDD: "Move consumption same as player". This implies they have a 'speed' stat?
-            // Usually monsters move 1 tile (taking best 2 or 3 cost path?).
-            // Let's assume they move 1 step per turn for simplicity unless specified "Fast".
+                const candidates = [
+                    { x: monster.x, y: monster.y, cost: 0 },
+                    { x: monster.x + 1, y: monster.y, cost: 2 },
+                    { x: monster.x - 1, y: monster.y, cost: 2 },
+                    { x: monster.x, y: monster.y + 1, cost: 2 },
+                    { x: monster.x, y: monster.y - 1, cost: 2 },
+                    { x: monster.x + 1, y: monster.y + 1, cost: 3 },
+                    { x: monster.x + 1, y: monster.y - 1, cost: 3 },
+                    { x: monster.x - 1, y: monster.y + 1, cost: 3 },
+                    { x: monster.x - 1, y: monster.y - 1, cost: 3 }
+                ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === monster.x && p.y === monster.y));
 
-            const candidates = [
-                { x: monster.x, y: monster.y, cost: 0 }, // Stay
-                { x: monster.x + 1, y: monster.y, cost: 2 },
-                { x: monster.x - 1, y: monster.y, cost: 2 },
-                { x: monster.x, y: monster.y + 1, cost: 2 },
-                { x: monster.x, y: monster.y - 1, cost: 2 },
-                { x: monster.x + 1, y: monster.y + 1, cost: 3 },
-                { x: monster.x + 1, y: monster.y - 1, cost: 3 },
-                { x: monster.x - 1, y: monster.y + 1, cost: 3 },
-                { x: monster.x - 1, y: monster.y - 1, cost: 3 }
-            ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === monster.x && p.y === monster.y));
+                let bestMove = null;
+                let bestScore = -Infinity;
 
-            // Evaluate candidates
-            // Score = Distance preference + LOS preference
-            // Goal: Distance == Monster.Range
+                for (const tile of candidates) {
+                    const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
+                    const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
 
-            let bestMove = null;
-            let bestScore = -Infinity;
+                    let score = 0;
 
-            for (const tile of candidates) {
-                const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
-                const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
+                    if (los) score += 1000;
 
-                let score = 0;
+                    if (monster.range > 1) {
+                        const idealDist = monster.range;
+                        const diff = Math.abs(d - idealDist);
+                        score -= diff * 10;
+                        if (d < 2) score -= 20; 
+                    } else {
+                        const idealDist = 1;
+                        const diff = Math.abs(d - idealDist);
+                        score -= diff * 10; 
+                    }
 
-                // 1. Must have LOS if possible
-                if (los) score += 1000;
+                    if (!los) {
+                        score -= d * 5;
+                    }
 
-                // 2. Ideal distance is Range
-                // Penalty for being too close or too far
-                const diff = Math.abs(d - monster.range);
-                score -= diff * 10;
-
-                // 3. If cannot get LOS, just get closer
-                if (!los) {
-                    score -= d * 5; // Penalty for distance
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestMove = tile;
+                    }
                 }
 
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestMove = tile;
+                if (bestMove) {
+                    monster.x = bestMove.x;
+                    monster.y = bestMove.y;
                 }
-            }
-
-            if (bestMove) {
-                monster.x = bestMove.x;
-                monster.y = bestMove.y;
             }
         }
     }

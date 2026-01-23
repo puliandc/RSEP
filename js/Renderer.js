@@ -240,6 +240,43 @@ export class Renderer {
                     this.ctx.fillText('👣', cx, topY);
                 }
             }
+
+            // Damage Preview (Player Phase)
+            if (this.state.phase === 'adventurer' && this.state.turnSystem) {
+                const p = this.state.player;
+                const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
+                const range = this.state.turn.range;
+                
+                // Only show if in range and LOS
+                if (dist <= range && this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
+                    const atk = this.state.turn.subjugationRemaining;
+                    // Cost is Defense (min 1 for calculation logic to avoid div by zero if we wanted, but logic allows 0)
+                    // If Def=0, cost=0.
+                    const cost = Math.max(0, m.defense);
+                    
+                    let potentialDmg = 0;
+                    if (cost === 0) {
+                        potentialDmg = m.hp; // Can kill completely
+                    } else {
+                        potentialDmg = Math.floor(atk / cost);
+                    }
+                    
+                    potentialDmg = Math.min(potentialDmg, m.hp); // Cap at current HP
+
+                    if (potentialDmg > 0) {
+                        this.ctx.fillStyle = '#2ecc71'; // Green for killable/damageable
+                        this.ctx.font = 'bold 24px Arial';
+                        this.ctx.textAlign = 'center';
+                        this.ctx.textBaseline = 'middle';
+                        this.ctx.fillText(`-${potentialDmg}`, cx, cy);
+                        
+                        // Border for visibility
+                        this.ctx.strokeStyle = '#000';
+                        this.ctx.lineWidth = 1;
+                        this.ctx.strokeText(`-${potentialDmg}`, cx, cy);
+                    }
+                }
+            }
         });
     }
 
@@ -455,7 +492,7 @@ export class Renderer {
             if (this.state.ui.draggingDiceId === die.id) continue;
             const rect = layout.dice[die.id];
             if (!rect) continue;
-            this.drawDie(rect.x, rect.y, rect.w, rect.h, die.value, false);
+            this.drawDie(rect.x, rect.y, rect.w, rect.h, die.value, false, die.isSaved);
             if (die.assignedTo) {
                 this.ctx.fillStyle = 'rgba(26, 26, 46, 0.7)'; // Darken assigned dice
                 this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
@@ -504,7 +541,7 @@ export class Renderer {
             if (die) {
                 const x = this.state.ui.dragX - this.state.ui.dragOffsetX;
                 const y = this.state.ui.dragY - this.state.ui.dragOffsetY;
-                this.drawDie(x, y, GameConfig.UI.DICE_SIZE, GameConfig.UI.DICE_SIZE, die.value, true);
+                this.drawDie(x, y, GameConfig.UI.DICE_SIZE, GameConfig.UI.DICE_SIZE, die.value, true, die.isSaved);
             }
         }
 
@@ -528,7 +565,7 @@ export class Renderer {
         this.ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
     }
 
-    drawDie(x, y, w, h, value, isDragging) {
+    drawDie(x, y, w, h, value, isDragging, isSaved = false) {
         this.ctx.save();
 
         let displayValue = value;
@@ -537,7 +574,7 @@ export class Renderer {
         let ty = y + h / 2;
 
         // Rolling Animation
-        if (this.state.phase === 'rolling') {
+        if (this.state.phase === 'rolling' && !isSaved) {
             displayValue = Math.floor(Math.random() * 6) + 1;
             rot = (Math.random() - 0.5) * 0.5; // Small shake
             tx += (Math.random() - 0.5) * 5;
@@ -570,8 +607,13 @@ export class Renderer {
         this.ctx.fill();
 
         // Border
-        this.ctx.strokeStyle = '#bdc3c7';
-        this.ctx.lineWidth = 1;
+        if (isSaved) {
+            this.ctx.strokeStyle = '#f1c40f'; // Gold for saved die
+            this.ctx.lineWidth = 4;
+        } else {
+            this.ctx.strokeStyle = '#bdc3c7';
+            this.ctx.lineWidth = 1;
+        }
         this.ctx.stroke();
 
         this.ctx.shadowColor = 'transparent'; // Reset shadow for pips

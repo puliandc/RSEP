@@ -1,6 +1,8 @@
 import { GameState } from '../js/GameState.js';
 import { TurnSystem } from '../js/TurnSystem.js';
-import { Level1 } from '../js/levels/level1.js';
+import { LevelData } from '../js/levels/LevelData.js';
+
+const Level1 = LevelData[0];
 
 console.log("Starting Verification...");
 

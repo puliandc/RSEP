@@ -333,6 +333,20 @@ export default class Main {
             return false;
         }
 
+        if (layout.header && this.hitTestRect(x, y, layout.header)) {
+             this._debugClickCount = (this._debugClickCount || 0) + 1;
+             if (this._debugTimer) clearTimeout(this._debugTimer);
+             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
+             
+             if (this._debugClickCount >= 5) {
+                 if (this.gameState.toastManager) this.gameState.toastManager.show("【Debug】跳过关卡", 'special');
+                 this._debugClickCount = 0;
+                 this.gameState.monsters.forEach(m => { m.hp = 0; });
+                 this.gameState.phase = 'between_levels';
+             }
+             return true;
+        }
+
         if (layout.primaryButton && this.hitTestRect(x, y, layout.primaryButton)) {
             if (this.gameState.phase === 'energy') {
                 const ok = this.turnSystem.beginAdventurerPhase();
