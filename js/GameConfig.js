@@ -126,6 +126,12 @@ export const GameConfig = {
         BETWEEN_LEVEL_TITLE: '休整',
         HEAL: '回复(满血)',
         UPGRADE: '升级(+移动)',
-        CHOOSE_CLASS: '请选择门派'
+        CHOOSE_CLASS: '请选择门派',
+        // Upgrade Options
+        UPGRADE_TITLE: '选择提升一项属性',
+        UPG_SPEED: '移动 +1',
+        UPG_ATK: '攻击 +1',
+        UPG_DEF: '防御 +1',
+        UPG_RNG: '射程 +1'
     }
 };

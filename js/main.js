@@ -249,7 +249,14 @@ export default class Main {
             betweenLevels: {
                 panel: { x: betweenPanelX, y: betweenPanelY, w: betweenPanelW, h: betweenPanelH },
                 heal: { x: betweenPanelX + 40, y: betweenPanelY + 180, w: 200, h: 80 },
-                growth: { x: betweenPanelX + betweenPanelW - 40 - 200, y: betweenPanelY + 180, w: 200, h: 80 }
+                growth: { x: betweenPanelX + betweenPanelW - 40 - 200, y: betweenPanelY + 180, w: 200, h: 80 },
+                // Upgrade Options (4 buttons in a loose grid or row)
+                upgradeOptions: {
+                    speed: { x: betweenPanelX + 30, y: betweenPanelY + 100, w: 260, h: 60 },
+                    attack: { x: betweenPanelX + 310, y: betweenPanelY + 100, w: 260, h: 60 },
+                    defense: { x: betweenPanelX + 30, y: betweenPanelY + 180, w: 260, h: 60 },
+                    range: { x: betweenPanelX + 310, y: betweenPanelY + 180, w: 260, h: 60 }
+                }
             },
             skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnSize, h: skillBtnSize },
             classSelection: classRects
@@ -369,26 +376,56 @@ export default class Main {
         const layout = this.gameState.ui.layout;
         if (!layout || !layout.betweenLevels) return null;
 
-        if (this.hitTestRect(x, y, layout.betweenLevels.heal)) return 'heal';
-        if (this.hitTestRect(x, y, layout.betweenLevels.growth)) return 'growth';
+        if (this.gameState.ui.upgradeMode) {
+            // Check upgrade options
+            const opts = layout.betweenLevels.upgradeOptions;
+            if (this.hitTestRect(x, y, opts.speed)) return 'upg_speed';
+            if (this.hitTestRect(x, y, opts.attack)) return 'upg_attack';
+            if (this.hitTestRect(x, y, opts.defense)) return 'upg_defense';
+            if (this.hitTestRect(x, y, opts.range)) return 'upg_range';
+            return null; // or cancel?
+        } else {
+            if (this.hitTestRect(x, y, layout.betweenLevels.heal)) return 'heal';
+            if (this.hitTestRect(x, y, layout.betweenLevels.growth)) return 'growth';
+        }
         return null;
     }
 
     applyBetweenLevelChoice(choice) {
         if (this.gameState.phase !== 'between_levels') return false;
 
-        if (choice === 'heal') {
-            this.gameState.player.hp = this.gameState.player.maxHp;
-        } else if (choice === 'growth') {
-            // Stat upgrade logic: Just +1 speed for now as per button text?
-            // GDD says "Upgrade one of basics". For simplicity, let's +1 move for now or random?
-            // Button says: "Upgrade (+Move)".
+        if (choice === 'growth') {
+            // Enter Upgrade Mode
+            this.gameState.ui.upgradeMode = true;
+            return true;
+        }
 
-            this.gameState.player.baseSpeed += 1;
+        if (choice === 'heal') {
+            // Option 1: Full Heal, No Upgrade
+            this.gameState.player.hp = this.gameState.player.maxHp;
+            this.gameState.toastManager.show("生命值已完全恢复", 'success');
+        } else if (choice.startsWith('upg_')) {
+            // Option 2: Upgrade Attribute, No Heal
+            if (choice === 'upg_speed') {
+                this.gameState.player.baseSpeed += 1;
+                this.gameState.toastManager.show("移动速度 +1", 'success');
+            } else if (choice === 'upg_attack') {
+                this.gameState.player.baseAttack += 1;
+                this.gameState.toastManager.show("攻击力 +1", 'success');
+            } else if (choice === 'upg_defense') {
+                this.gameState.player.baseDefense += 1;
+                this.gameState.toastManager.show("防御力 +1", 'success');
+            } else if (choice === 'upg_range') {
+                this.gameState.player.baseRange += 1;
+                this.gameState.toastManager.show("射程 +1", 'success');
+            }
+            // Reset upgrade mode
+            this.gameState.ui.upgradeMode = false;
         } else {
             return false;
         }
 
+        // Proceed to next level
         const nextLevelIndex = this.gameState.levelIndex; // Current index is 1-based ID
         if (nextLevelIndex >= LevelData.length) {
             // No more levels? Should have handled victory in tryMoveTo
@@ -398,7 +435,6 @@ export default class Main {
 
         this.loadLevel(LevelData[nextLevelIndex]);
         this.turnSystem.startTurn();
-        // phase is set in startTurn
         return true;
     }
 

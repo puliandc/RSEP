@@ -646,20 +646,52 @@ export class Renderer {
         this.ctx.font = 'bold 36px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'top';
-        this.ctx.fillText(GameConfig.TEXT.BETWEEN_LEVEL_TITLE, panels.panel.x + panels.panel.w / 2, panels.panel.y + 30);
 
-        // Choice Buttons
-        this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON;
-        this.ctx.fillRect(panels.heal.x, panels.heal.y, panels.heal.w, panels.heal.h);
-        this.ctx.fillRect(panels.growth.x, panels.growth.y, panels.growth.w, panels.growth.h);
+        // Title changes based on mode
+        const titleText = this.state.ui.upgradeMode ? GameConfig.TEXT.UPGRADE_TITLE : GameConfig.TEXT.BETWEEN_LEVEL_TITLE;
+        this.ctx.fillText(titleText, panels.panel.x + panels.panel.w / 2, panels.panel.y + 30);
 
-        this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON_TEXT;
-        this.ctx.font = 'bold 24px "Songti SC", serif';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.fillText(GameConfig.TEXT.HEAL, panels.heal.x + panels.heal.w / 2, panels.heal.y + panels.heal.h / 2);
-        this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
-        this.ctx.fillText(GameConfig.TEXT.HEAL, panels.heal.x + panels.heal.w / 2, panels.heal.y + panels.heal.h / 2);
-        this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
+        if (this.state.ui.upgradeMode) {
+            // Draw 4 Attribute Buttons
+            const opts = panels.upgradeOptions;
+
+            const drawBtn = (rect, text) => {
+                this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON;
+                this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+                // Border
+                this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+                this.ctx.lineWidth = 2;
+                this.ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+
+                this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON_TEXT;
+                this.ctx.font = 'bold 24px "Songti SC", serif';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(text, rect.x + rect.w / 2, rect.y + rect.h / 2);
+            };
+
+            drawBtn(opts.speed, GameConfig.TEXT.UPG_SPEED);
+            drawBtn(opts.attack, GameConfig.TEXT.UPG_ATK);
+            drawBtn(opts.defense, GameConfig.TEXT.UPG_DEF);
+            drawBtn(opts.range, GameConfig.TEXT.UPG_RNG);
+
+        } else {
+            // Choice Buttons (Heal vs Upgrade)
+            this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON;
+            this.ctx.fillRect(panels.heal.x, panels.heal.y, panels.heal.w, panels.heal.h);
+            this.ctx.fillRect(panels.growth.x, panels.growth.y, panels.growth.w, panels.growth.h);
+
+            // Borders
+            this.ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
+            this.ctx.lineWidth = 2;
+            this.ctx.strokeRect(panels.heal.x, panels.heal.y, panels.heal.w, panels.heal.h);
+            this.ctx.strokeRect(panels.growth.x, panels.growth.y, panels.growth.w, panels.growth.h);
+
+            this.ctx.fillStyle = GameConfig.COLORS.UI_BUTTON_TEXT;
+            this.ctx.font = 'bold 24px "Songti SC", serif';
+            this.ctx.textBaseline = 'middle';
+            this.ctx.fillText(GameConfig.TEXT.HEAL, panels.heal.x + panels.heal.w / 2, panels.heal.y + panels.heal.h / 2);
+            this.ctx.fillText(GameConfig.TEXT.UPGRADE, panels.growth.x + panels.growth.w / 2, panels.growth.y + panels.growth.h / 2);
+        }
     }
 
     drawPhaseIndicator(headerRect) {
