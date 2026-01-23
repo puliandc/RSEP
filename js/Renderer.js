@@ -255,8 +255,6 @@ export class Renderer {
             this.ctx.fillStyle = 'rgba(46, 204, 113, 0.15)'; // Faint Green
 
             for (const t of reachable) {
-                // Don't highlight player current pos if you want, but usually okay.
-                // Exclude current pos?
                 if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
 
                 const rx = ox + t.x * ts;
@@ -265,16 +263,36 @@ export class Renderer {
             }
         }
 
-        // 2. Draw Grid Dots
-        this.ctx.fillStyle = GameConfig.COLORS.GRID_LINE;
+        // 2. Draw Grid Lines (经纬纵横)
+        this.ctx.strokeStyle = GameConfig.COLORS.GRID_LINE;
+        this.ctx.lineWidth = 1;
+        this.ctx.beginPath();
 
+        // Vertical Lines
+        for (let c = 0; c <= cols; c++) {
+            const x = ox + c * ts;
+            this.ctx.moveTo(x, oy);
+            this.ctx.lineTo(x, oy + rows * ts);
+        }
+
+        // Horizontal Lines
+        for (let r = 0; r <= rows; r++) {
+            const y = oy + r * ts;
+            this.ctx.moveTo(ox, y);
+            this.ctx.lineTo(ox + cols * ts, y);
+        }
+        this.ctx.stroke();
+
+        // 3. Grid Intersections (Star Points style)
+        this.ctx.fillStyle = GameConfig.COLORS.GRID_LINE;
         for (let r = 0; r <= rows; r++) {
             for (let c = 0; c <= cols; c++) {
+                // Only draw dots at key positions? Or all?
+                // Let's draw subtle dots at all intersections for structure
                 const x = ox + c * ts;
                 const y = oy + r * ts;
-
                 this.ctx.beginPath();
-                this.ctx.arc(x, y, 3, 0, Math.PI * 2);
+                this.ctx.arc(x, y, 2, 0, Math.PI * 2);
                 this.ctx.fill();
             }
         }

@@ -283,31 +283,33 @@ export class TurnSystem {
         if (this.state.turn.subjugationRemaining < cost) {
             console.log("Not enough Attack points");
             if (this.state.toastManager) this.state.toastManager.show("攻击点数不足！", 'error');
-            this.spendSubjugation(cost);
-            monster.hp = Math.max(0, monster.hp - 1);
-
-            const mName = monster.name || '怪物';
-            this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
-            if (this.state.toastManager) this.state.toastManager.show(`击中 ${mName}！`, 'success');
-
-            // Monster Hit Animation
-            if (this.state.animationManager) {
-                const ts = GameConfig.TILE_SIZE;
-                const mx = GameConfig.GRID_OFFSET_X + monster.x * ts + ts / 2;
-                const my = GameConfig.GRID_OFFSET_Y + monster.y * ts + ts / 2;
-                this.state.animationManager.add('text', mx, my, {
-                    text: "-1", // Monsters usually take 1 HP dmg per hit in this design?
-                    color: GameConfig.COLORS.ATTACK,
-                    velocity: { y: -2 },
-                    duration: 1000
-                });
-                this.state.animationManager.add('burst', mx, my, { color: GameConfig.COLORS.ATTACK });
-            }
-
-            console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
-            return true;
+            return false;
         }
 
+        // 攻击点数足够 - 执行攻击
+        this.spendSubjugation(cost);
+        monster.hp = Math.max(0, monster.hp - 1);
+
+        const mName = monster.name || '怪物';
+        this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
+        if (this.state.toastManager) this.state.toastManager.show(`击中 ${mName}！`, 'success');
+
+        // Monster Hit Animation
+        if (this.state.animationManager) {
+            const ts = GameConfig.TILE_SIZE;
+            const mx = GameConfig.GRID_OFFSET_X + monster.x * ts + ts / 2;
+            const my = GameConfig.GRID_OFFSET_Y + monster.y * ts + ts / 2;
+            this.state.animationManager.add('text', mx, my, {
+                text: "-1",
+                color: GameConfig.COLORS.ATTACK,
+                velocity: { y: -2 },
+                duration: 1000
+            });
+            this.state.animationManager.add('burst', mx, my, { color: GameConfig.COLORS.ATTACK });
+        }
+
+        console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
+        return true;
     }
 
     executeEndTurn() {

@@ -84,7 +84,7 @@ export class ToastManager {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
         ctx.beginPath();
         const r = 12;
-        ctx.roundRect(x - w / 2, y - h / 2, w, h, r);
+        ctx.roundRect(x - w / 2, y - h / 2, w, h, [r]);
         ctx.fill();
 
         // Draw Border

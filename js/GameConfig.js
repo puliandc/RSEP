@@ -15,8 +15,8 @@ export const GameConfig = {
 
         // Bottom Area Constants (Fixed positions for 750x1334)
         BOTTOM_UI_START: 850,
-        DICE_ROW_Y: 900,
-        SLOT_ROW_Y: 1030,
+        DICE_ROW_Y: 870,
+        SLOT_ROW_Y: 1020,
         BUTTON_Y: 1170,
 
         DICE_SIZE: 100,
@@ -85,7 +85,7 @@ export const GameConfig = {
 
         // === Environment ===
         WALL: '#95a5a6',            // Stone Grey
-        GRID_LINE: 'rgba(255, 255, 255, 0.1)', // Light ink/chalk on dark
+        GRID_LINE: 'rgba(212, 175, 55, 0.25)', // Weiqi Style Line
         GRID_BG: 'transparent',
         EXIT: '#f1c40f',            // Gold Light
 
