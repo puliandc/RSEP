@@ -79,7 +79,12 @@ export default class Main {
         this.gameState.exit = levelData.exitPosition;
         this.gameState.levelSkillUsed = false;
 
-        console.log("关卡加载成功:", levelData.name);
+        if (this.renderer) {
+            this.renderer.fadeState = 'none';
+            this.renderer.fadeAlpha = 0;
+        }
+
+        console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
     }
 
     start() {
@@ -277,6 +282,17 @@ export default class Main {
 
     onPointerDown(x, y) {
         const layout = this.gameState.ui.layout;
+        console.log('onPointerDown 被调用，阶段:', this.gameState.phase, '布局存在:', !!layout);
+
+        if (this.gameState.phase === 'between_levels') {
+            console.log('进入 between_levels 处理分支');
+            const choice = this.hitTestBetweenLevelChoice(x, y);
+            console.log('between_levels 点击，选择:', choice);
+            if (choice) {
+                this.applyBetweenLevelChoice(choice);
+                return true;
+            }
+        }
 
         if (this.gameState.phase === 'energy') {
             for (const die of this.gameState.energyDice) {
@@ -361,7 +377,7 @@ export default class Main {
             }
 
             if (this.gameState.phase === 'between_levels') {
-                this.applyBetweenLevelChoice('heal');
+                console.log('between_levels阶段请点击具体的选择按钮');
                 return true;
             }
 
@@ -389,33 +405,57 @@ export default class Main {
 
     hitTestBetweenLevelChoice(x, y) {
         const layout = this.gameState.ui.layout;
-        if (!layout || !layout.betweenLevels) return null;
+        if (!layout || !layout.betweenLevels) {
+            console.log('布局或 betweenLevels 不存在', { layout, betweenLevels: layout?.betweenLevels });
+            return null;
+        }
 
-        if (this.gameState.ui.upgradeMode) {
-            // Check upgrade options
+        const isUpgrade = this.gameState.ui.upgradeMode;
+        console.log('点击位置:', x, y, '升级模式:', isUpgrade);
+
+        if (isUpgrade) {
             const opts = layout.betweenLevels.upgradeOptions;
+            console.log('升级选项区域:', opts);
             if (this.hitTestRect(x, y, opts.speed)) return 'upg_speed';
             if (this.hitTestRect(x, y, opts.attack)) return 'upg_attack';
             if (this.hitTestRect(x, y, opts.defense)) return 'upg_defense';
             if (this.hitTestRect(x, y, opts.range)) return 'upg_range';
-            return null; // or cancel?
+            return null;
         } else {
-            if (this.hitTestRect(x, y, layout.betweenLevels.heal)) return 'heal';
-            if (this.hitTestRect(x, y, layout.betweenLevels.growth)) return 'growth';
+            const heal = layout.betweenLevels.heal;
+            const growth = layout.betweenLevels.growth;
+            console.log('治疗和成长按钮区域:', { heal, growth });
+            console.log('点击坐标:', x, y);
+            console.log('heal 测试:', x, '>=', heal.x, '&&', x, '<=', heal.x + heal.w, '&&', y, '>=', heal.y, '&&', y, '<=', heal.y + heal.h);
+            console.log('growth 测试:', x, '>=', growth.x, '&&', x, '<=', growth.x + growth.w, '&&', y, '>=', growth.y, '&&', y, '<=', growth.y + growth.h);
+
+            if (this.hitTestRect(x, y, heal)) {
+                console.log('命中 heal 按钮');
+                return 'heal';
+            }
+            if (this.hitTestRect(x, y, growth)) {
+                console.log('命中 growth 按钮');
+                return 'growth';
+            }
         }
         return null;
     }
 
     applyBetweenLevelChoice(choice) {
-        if (this.gameState.phase !== 'between_levels') return false;
+        console.log("applyBetweenLevelChoice 被调用，选择:", choice, "当前阶段:", this.gameState.phase);
+        if (this.gameState.phase !== 'between_levels') {
+            console.log("错误：当前阶段不是 between_levels，无法应用选择");
+            return false;
+        }
 
         if (choice === 'growth') {
-            // Enter Upgrade Mode
+            console.log("进入升级模式");
             this.gameState.ui.upgradeMode = true;
             return true;
         }
 
         if (choice === 'heal') {
+            console.log("选择恢复生命值");
             this.gameState.player.hp = this.gameState.player.maxHp;
             this.gameState.toastManager.show("生命值已完全恢复", 'success');
         } else if (choice.startsWith('upg_')) {
@@ -441,14 +481,20 @@ export default class Main {
         const currentLevelIndex = this.gameState.levelIndex - 1;
         const nextLevelIndex = currentLevelIndex + 1;
 
+        console.log("当前关卡索引:", this.gameState.levelIndex, "下一关索引:", nextLevelIndex, "总关卡数:", LevelData.length);
+
         if (nextLevelIndex >= LevelData.length) {
             // No more levels? Should have handled victory in tryMoveTo
             console.log("Error: Level out of bounds");
             return false;
         }
 
+        console.log("加载下一关:", LevelData[nextLevelIndex].name);
+        console.log("加载关卡前的状态 - 阶段:", this.gameState.phase, "关卡:", this.gameState.levelIndex);
         this.loadLevel(LevelData[nextLevelIndex]);
+        console.log("加载关卡后的状态 - 阶段:", this.gameState.phase, "关卡:", this.gameState.levelIndex);
         this.turnSystem.startTurn();
+        console.log("startTurn 调用完成");
         return true;
     }
 
@@ -590,13 +636,14 @@ export default class Main {
                 return true;
             }
 
-            // Level Complete
+            console.log("玩家到达出口，当前关卡:", this.gameState.levelIndex);
             if (this.gameState.levelIndex >= 12) {
                 this.gameState.toastManager.show("胜利！", 'success');
                 this.gameState.phase = 'victory';
                 console.log("GAME VICTORY!");
                 // Show victory screen?
             } else {
+                console.log("设置阶段为 between_levels");
                 this.gameState.phase = 'between_levels';
             }
         }

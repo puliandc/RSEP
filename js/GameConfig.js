@@ -10,6 +10,7 @@ export const GameConfig = {
 
     // UI Layout Constants
     UI: {
+        MARGIN: 20,
         HEADER_Y: 60,
         HEADER_HEIGHT: 100,
 
