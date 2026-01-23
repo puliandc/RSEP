@@ -187,8 +187,11 @@ export class Renderer {
         this.state.monsters.forEach(m => {
             if (m.hp <= 0) return;
 
-            const cx = ox + m.x * ts + ts / 2;
-            const cy = oy + m.y * ts + ts / 2;
+            const drawX = (m.visualX !== undefined) ? m.visualX : m.x;
+            const drawY = (m.visualY !== undefined) ? m.visualY : m.y;
+
+            const cx = ox + drawX * ts + ts / 2;
+            const cy = oy + drawY * ts + ts / 2;
             const r = ts / 2 - 5;
 
             // Monster Circle
@@ -250,30 +253,47 @@ export class Renderer {
                 // Only show if in range and LOS
                 if (dist <= range && this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
                     const atk = this.state.turn.subjugationRemaining;
-                    // Cost is Defense (min 1 for calculation logic to avoid div by zero if we wanted, but logic allows 0)
-                    // If Def=0, cost=0.
                     const cost = Math.max(0, m.defense);
                     
                     let potentialDmg = 0;
-                    if (cost === 0) {
-                        potentialDmg = m.hp; // Can kill completely
+                    let isBlocked = false;
+
+                    if (atk < cost && cost > 0) {
+                        isBlocked = true;
                     } else {
-                        potentialDmg = Math.floor(atk / cost);
+                        if (cost === 0) {
+                            potentialDmg = m.hp; // Can kill completely
+                        } else {
+                            potentialDmg = Math.floor(atk / cost);
+                        }
                     }
                     
-                    potentialDmg = Math.min(potentialDmg, m.hp); // Cap at current HP
+                    const actualDmg = Math.min(potentialDmg, m.hp); // Cap at current HP
+                    const isKill = actualDmg >= m.hp;
 
-                    if (potentialDmg > 0) {
-                        this.ctx.fillStyle = '#2ecc71'; // Green for killable/damageable
+                    this.ctx.textAlign = 'center';
+                    this.ctx.textBaseline = 'middle';
+                    this.ctx.strokeStyle = '#000';
+                    this.ctx.lineWidth = 3;
+
+                    if (isBlocked) {
+                        // Blocked (Gray 0 or Shield)
+                        this.ctx.fillStyle = '#bdc3c7';
                         this.ctx.font = 'bold 24px Arial';
-                        this.ctx.textAlign = 'center';
-                        this.ctx.textBaseline = 'middle';
-                        this.ctx.fillText(`-${potentialDmg}`, cx, cy);
-                        
-                        // Border for visibility
-                        this.ctx.strokeStyle = '#000';
-                        this.ctx.lineWidth = 1;
-                        this.ctx.strokeText(`-${potentialDmg}`, cx, cy);
+                        this.ctx.strokeText("0", cx, cy);
+                        this.ctx.fillText("0", cx, cy);
+                    } else if (isKill) {
+                        // Kill (Red '斩')
+                        this.ctx.fillStyle = '#e74c3c';
+                        this.ctx.font = 'bold 32px "Songti SC", serif';
+                        this.ctx.strokeText("斩", cx, cy);
+                        this.ctx.fillText("斩", cx, cy);
+                    } else if (actualDmg > 0) {
+                        // Damage (Green -N)
+                        this.ctx.fillStyle = '#2ecc71'; 
+                        this.ctx.font = 'bold 24px Arial';
+                        this.ctx.strokeText(`-${actualDmg}`, cx, cy);
+                        this.ctx.fillText(`-${actualDmg}`, cx, cy);
                     }
                 }
             }
@@ -488,15 +508,30 @@ export class Renderer {
         }
 
         // --- Dice ---
+        // 1. Draw Assigned Dice (in Slots)
+        const slotCounts = {};
         for (const die of this.state.energyDice) {
+            if (die.assignedTo && layout.slots[die.assignedTo]) {
+                const sRect = layout.slots[die.assignedTo];
+                const count = slotCounts[die.assignedTo] || 0;
+                slotCounts[die.assignedTo] = count + 1;
+
+                const scale = 0.4;
+                const dSize = GameConfig.UI.DICE_SIZE * scale;
+                const dx = sRect.x + 10 + count * (dSize + 5);
+                const dy = sRect.y + sRect.h - dSize - 8;
+
+                this.drawDie(dx, dy, dSize, dSize, die.value, false, die.isSaved);
+            }
+        }
+
+        // 2. Draw Unassigned Dice (in Hand)
+        for (const die of this.state.energyDice) {
+            if (die.assignedTo) continue; // Skip assigned
             if (this.state.ui.draggingDiceId === die.id) continue;
             const rect = layout.dice[die.id];
             if (!rect) continue;
             this.drawDie(rect.x, rect.y, rect.w, rect.h, die.value, false, die.isSaved);
-            if (die.assignedTo) {
-                this.ctx.fillStyle = 'rgba(26, 26, 46, 0.7)'; // Darken assigned dice
-                this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-            }
         }
 
         // --- Action Button ---
@@ -964,11 +999,27 @@ export class Renderer {
 
     drawSkillButton(rect) {
         const used = this.state.levelSkillUsed;
+        const r = rect.w / 2;
+        const cx = rect.x + r;
+        const cy = rect.y + r;
+
+        // Breathing Glow (if available)
+        if (!used) {
+            const time = Date.now() / 500;
+            const alpha = 0.3 + Math.sin(time) * 0.2; // 0.1 to 0.5
+            this.ctx.save();
+            this.ctx.shadowColor = '#e67e22';
+            this.ctx.shadowBlur = 15 + Math.sin(time) * 10;
+            this.ctx.beginPath();
+            this.ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
+            this.ctx.fillStyle = `rgba(230, 126, 34, ${alpha})`;
+            this.ctx.fill();
+            this.ctx.restore();
+        }
 
         // Button Shape (Circle/Seal)
         this.ctx.beginPath();
-        const r = rect.w / 2;
-        this.ctx.arc(rect.x + r, rect.y + r, r, 0, Math.PI * 2);
+        this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
 
         this.ctx.fillStyle = used ? '#95a5a6' : '#e67e22'; // Orange for active, Gray for used
         this.ctx.fill();
@@ -982,7 +1033,7 @@ export class Renderer {
         this.ctx.font = 'bold 24px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText('技', rect.x + r, rect.y + r);
+        this.ctx.fillText('技', cx, cy);
     }
 }
 

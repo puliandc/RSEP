@@ -8,11 +8,12 @@ export class AnimationManager {
     add(type, x, y, data = {}) {
         const anim = {
             id: Date.now() + Math.random(),
-            type: type, // 'text', 'flash', 'burst'
+            type: type,
             x: x,
             y: y,
             startTime: Date.now(),
             duration: data.duration || 1000,
+            onComplete: data.onComplete || null,
             ...data
         };
         this.animations.push(anim);
@@ -20,18 +21,32 @@ export class AnimationManager {
 
     update() {
         const now = Date.now();
-        this.animations = this.animations.filter(anim => now - anim.startTime < anim.duration);
+        const completed = [];
 
-        // Optional: Pre-calculate current state if needed? 
-        // Renderer usually handles interpolation based on time.
-        // We can update physics here if needed (velocity).
+        this.animations = this.animations.filter(anim => {
+            const elapsed = now - anim.startTime;
+            if (elapsed >= anim.duration) {
+                if (anim.onComplete) {
+                    completed.push(anim.onComplete);
+                }
+                return false;
+            }
+            return true;
+        });
+
+        for (const callback of completed) {
+            callback();
+        }
 
         for (const anim of this.animations) {
+            if (anim.updateCallback) {
+                const progress = Math.min(1, (now - anim.startTime) / anim.duration);
+                anim.updateCallback(progress);
+            }
             if (anim.velocity) {
                 anim.x += anim.velocity.x || 0;
                 anim.y += anim.velocity.y || 0;
             }
-            // Gravity?
             if (anim.gravity) {
                 anim.velocity.y += anim.gravity;
             }
@@ -89,7 +104,6 @@ export class AnimationManager {
     }
 
     renderBurst(ctx, anim, progress) {
-        // Simple particle burst
         const count = 8;
         const radius = progress * 50;
         const alpha = 1 - progress;

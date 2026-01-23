@@ -439,8 +439,10 @@ export default class Main {
             return false;
         }
 
-        // Proceed to next level
-        const nextLevelIndex = this.gameState.levelIndex; // Current index is 1-based ID
+        // Proceed to next level (levelIndex is 1-based, convert to 0-based array index)
+        const currentLevelIndex = this.gameState.levelIndex - 1;
+        const nextLevelIndex = currentLevelIndex + 1;
+
         if (nextLevelIndex >= LevelData.length) {
             // No more levels? Should have handled victory in tryMoveTo
             console.log("Error: Level out of bounds");

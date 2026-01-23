@@ -126,8 +126,34 @@ export class TurnSystem {
 
         if (!allowed) return false;
 
+        // Capture previous values for animation
+        const prevVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
+
         die.assignedTo = slotKey;
         this.recomputeAllocations();
+
+        // Capture new values
+        const newVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
+        
+        // Trigger Animation
+        if (this.state.animationManager && this.state.ui && this.state.ui.layout) {
+            const diff = newVal - prevVal;
+            if (diff > 0) {
+                // Find slot rect
+                const rect = this.state.ui.layout.slots[slotKey];
+                if (rect) {
+                    const cx = rect.x + rect.w / 2;
+                    const cy = rect.y; // Spawn at top of slot
+                    this.state.animationManager.add('text', cx, cy, {
+                        text: `+${diff}`,
+                        color: '#2ecc71',
+                        velocity: { y: -2 }, // Float up
+                        duration: 800
+                    });
+                }
+            }
+        }
+
         return true;
     }
 
@@ -353,23 +379,127 @@ export class TurnSystem {
             }
         }
 
+        // Initialize monster movement animation
         this.state.phase = 'monster_move';
-        this.executeMonsterMovement();
-
-        // Small delay between move and attack for visual clarity? 
-        // For synchronous system, just proceed.
-
-        this.state.phase = 'monster_attack';
-        this.executeMonsterAttack();
-
-        // Check Player Death
-        if (this.state.player.hp <= 0) {
-            console.log("Player Died!");
-            this.state.phase = 'game_over';
-        } else {
-            this.startTurn();
-        }
+        this.startMonsterMovement();
         return true;
+    }
+
+    startMonsterMovement() {
+        for (const monster of this.state.monsters) {
+            if (monster.hp <= 0) continue;
+            if (monster.visualX === undefined) monster.visualX = monster.x;
+            if (monster.visualY === undefined) monster.visualY = monster.y;
+        }
+
+        if (this.state.animationManager) {
+            this.monsterMoveQueue = [];
+            this.generateMonsterMovePaths();
+            this.processNextMonsterMove();
+        } else {
+            this.executeMonsterMovement();
+            this.executeMonsterAttack();
+        }
+    }
+
+    generateMonsterMovePaths() {
+        const player = this.state.player;
+
+        for (const monster of this.state.monsters) {
+            if (monster.hp <= 0) continue;
+
+            const moveCount = (monster.type === 'spider' || monster.type === 'boss') ? 2 : 1;
+            let currentX = monster.x;
+            let currentY = monster.y;
+
+            for (let i = 0; i < moveCount; i++) {
+                const distToPlayer = Math.max(Math.abs(currentX - player.x), Math.abs(currentY - player.y));
+                const hasLOS = this.hasLineOfSight(currentX, currentY, player.x, player.y);
+
+                if (monster.type !== 'skeleton' && monster.range === 1 && distToPlayer <= 1 && hasLOS) break;
+
+                const candidates = [
+                    { x: currentX, y: currentY, cost: 0 },
+                    { x: currentX + 1, y: currentY, cost: 2 },
+                    { x: currentX - 1, y: currentY, cost: 2 },
+                    { x: currentX, y: currentY + 1, cost: 2 },
+                    { x: currentX, y: currentY - 1, cost: 2 },
+                    { x: currentX + 1, y: currentY + 1, cost: 3 },
+                    { x: currentX + 1, y: currentY - 1, cost: 3 },
+                    { x: currentX - 1, y: currentY + 1, cost: 3 },
+                    { x: currentX - 1, y: currentY - 1, cost: 3 }
+                ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === currentX && p.y === currentY));
+
+                let bestMove = null;
+                let bestScore = -Infinity;
+
+                for (const tile of candidates) {
+                    const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
+                    const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
+
+                    let score = 0;
+
+                    if (los) score += 1000;
+
+                    if (monster.range > 1) {
+                        const idealDist = monster.range;
+                        const diff = Math.abs(d - idealDist);
+                        score -= diff * 10;
+                        if (d < 2) score -= 20;
+                    } else {
+                        const idealDist = 1;
+                        const diff = Math.abs(d - idealDist);
+                        score -= diff * 10;
+                    }
+
+                    if (!los) {
+                        score -= d * 5;
+                    }
+
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestMove = tile;
+                    }
+                }
+
+                if (bestMove && (bestMove.x !== currentX || bestMove.y !== currentY)) {
+                    this.monsterMoveQueue.push({
+                        monster: monster,
+                        fromX: currentX,
+                        fromY: currentY,
+                        toX: bestMove.x,
+                        toY: bestMove.y
+                    });
+                    currentX = bestMove.x;
+                    currentY = bestMove.y;
+                }
+            }
+        }
+    }
+
+    processNextMonsterMove() {
+        if (this.monsterMoveQueue.length === 0) {
+            this.executeMonsterAttack();
+            return;
+        }
+
+        const move = this.monsterMoveQueue.shift();
+        const duration = 150;
+
+        this.state.animationManager.add('monster_move_step', 0, 0, {
+            duration: duration,
+            updateCallback: (progress) => {
+                move.monster.visualX = move.fromX + (move.toX - move.fromX) * progress;
+                move.monster.visualY = move.fromY + (move.toY - move.fromY) * progress;
+            },
+            onComplete: () => {
+                move.monster.x = move.toX;
+                move.monster.y = move.toY;
+                move.monster.visualX = move.toX;
+                move.monster.visualY = move.toY;
+                this.processNextMonsterMove();
+            }
+        });
     }
 
     executeMonsterMovement() {
@@ -378,7 +508,6 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            // Spider and Boss move twice (Fast trait)
             const moveCount = (monster.type === 'spider' || monster.type === 'boss') ? 2 : 1;
 
             for (let i = 0; i < moveCount; i++) {
@@ -414,11 +543,11 @@ export class TurnSystem {
                         const idealDist = monster.range;
                         const diff = Math.abs(d - idealDist);
                         score -= diff * 10;
-                        if (d < 2) score -= 20; 
+                        if (d < 2) score -= 20;
                     } else {
                         const idealDist = 1;
                         const diff = Math.abs(d - idealDist);
-                        score -= diff * 10; 
+                        score -= diff * 10;
                     }
 
                     if (!los) {
@@ -434,6 +563,8 @@ export class TurnSystem {
                 if (bestMove) {
                     monster.x = bestMove.x;
                     monster.y = bestMove.y;
+                    monster.visualX = monster.x;
+                    monster.visualY = monster.y;
                 }
             }
         }
@@ -479,6 +610,13 @@ export class TurnSystem {
             } else {
                 this.log('格挡了攻击', 'info');
             }
+        }
+
+        if (this.state.player.hp <= 0) {
+            console.log("Player Died!");
+            this.state.phase = 'game_over';
+        } else {
+            this.startTurn();
         }
     }
 

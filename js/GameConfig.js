@@ -6,7 +6,7 @@ export const GameConfig = {
     // Canvas & Grid (Adapted for 750px width)
     TILE_SIZE: 100,
     GRID_OFFSET_X: 75, // (750 - 6 * 100) / 2
-    GRID_OFFSET_Y: 180,
+    GRID_OFFSET_Y: 95,
 
     // UI Layout Constants
     UI: {
@@ -14,10 +14,11 @@ export const GameConfig = {
         HEADER_HEIGHT: 100,
 
         // Bottom Area Constants (Fixed positions for 750x1334)
-        BOTTOM_UI_START: 850,
-        DICE_ROW_Y: 870,
-        SLOT_ROW_Y: 1020,
-        BUTTON_Y: 1170,
+        // Grid shifted UP by 85px, UI shifted DOWN by 100px
+        BOTTOM_UI_START: 825,
+        DICE_ROW_Y: 845,
+        SLOT_ROW_Y: 995,
+        BUTTON_Y: 1145,
 
         DICE_SIZE: 100,
         DICE_GAP: 24,
@@ -29,6 +30,8 @@ export const GameConfig = {
 
         // New Components
         SKILL_BUTTON_SIZE: 80,
+        SKILL_BUTTON_X: 620,
+        SKILL_BUTTON_Y: 1145,
 
         // Class Selection specific
         CLASS_TITLE_Y: 80,
@@ -36,11 +39,11 @@ export const GameConfig = {
         CLASS_SHOWCASE_HEIGHT: 500,
         CLASS_SHOWCASE_WIDTH: 400, // Central display width
 
-        CLASS_SELECTION_Y: 950,
+        CLASS_SELECTION_Y: 910,
         CLASS_ICON_SIZE: 100, // 100x120 roughly
         CLASS_ICON_GAP: 20,
 
-        CLASS_CONFIRM_Y: 1150
+        CLASS_CONFIRM_Y: 1110
     },
 
     // Colors (Bold Wuxia / High Contrast)
