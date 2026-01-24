@@ -91,6 +91,7 @@ export default class Main {
         if (this.renderer) {
             this.renderer.fadeState = 'none';
             this.renderer.fadeAlpha = 0;
+            this.renderer.gridDirty = true; // Invalidate static cache
         }
 
         console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
@@ -390,17 +391,17 @@ export default class Main {
         }
 
         if (layout.header && this.hitTestRect(x, y, layout.header)) {
-             this._debugClickCount = (this._debugClickCount || 0) + 1;
-             if (this._debugTimer) clearTimeout(this._debugTimer);
-             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
-             
-             if (this._debugClickCount >= 5) {
-                 if (this.gameState.toastManager) this.gameState.toastManager.show("【Debug】跳过关卡", 'special');
-                 this._debugClickCount = 0;
-                 this.gameState.monsters.forEach(m => { m.hp = 0; });
-                 this.gameState.phase = 'between_levels';
-             }
-             return true;
+            this._debugClickCount = (this._debugClickCount || 0) + 1;
+            if (this._debugTimer) clearTimeout(this._debugTimer);
+            this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
+
+            if (this._debugClickCount >= 5) {
+                if (this.gameState.toastManager) this.gameState.toastManager.show("【Debug】跳过关卡", 'special');
+                this._debugClickCount = 0;
+                this.gameState.monsters.forEach(m => { m.hp = 0; });
+                this.gameState.phase = 'between_levels';
+            }
+            return true;
         }
 
         if (layout.primaryButton && this.hitTestRect(x, y, layout.primaryButton)) {

@@ -130,7 +130,7 @@ export const GameConfig = {
         // Modal Text
         BETWEEN_LEVEL_TITLE: '休整',
         HEAL: '回复(满血)',
-        UPGRADE: '升级(+移动)',
+        UPGRADE: '升级(+属性)',
         CHOOSE_CLASS: '请选择门派',
         // Upgrade Options
         UPGRADE_TITLE: '选择提升一项属性',

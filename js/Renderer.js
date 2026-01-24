@@ -84,7 +84,7 @@ export class Renderer {
         // this.drawPlayer...
         this.drawPlayer();
         this.drawMonsters();
-        
+
         // Draw Reachable Tiles (可移动范围提示)
         this.drawReachableTiles();
 
@@ -179,16 +179,16 @@ export class Renderer {
         this.ctx.font = 'bold 32px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        
+
         // 获取当前职业名称
-        let playerText = '官';
+        let playerText = '侠';
         if (this.state.player.class) {
             const classData = ClassData[this.state.player.class];
             if (classData && classData.name) {
                 playerText = classData.name[0]; // 显示职业名称的第一个字
             }
         }
-        
+
         this.ctx.fillText(playerText, cx, cy);
     }
 
@@ -262,12 +262,12 @@ export class Renderer {
                 const p = this.state.player;
                 const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
                 const range = this.state.turn.range;
-                
+
                 // Only show if in range and LOS
                 if (dist <= range && this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
                     const atk = this.state.turn.subjugationRemaining;
                     const cost = Math.max(0, m.defense);
-                    
+
                     let potentialDmg = 0;
                     let isBlocked = false;
 
@@ -280,7 +280,7 @@ export class Renderer {
                             potentialDmg = Math.floor(atk / cost);
                         }
                     }
-                    
+
                     const actualDmg = Math.min(potentialDmg, m.hp); // Cap at current HP
                     const isKill = actualDmg >= m.hp;
 
@@ -303,7 +303,7 @@ export class Renderer {
                         this.ctx.fillText("斩", cx, cy);
                     } else if (actualDmg > 0) {
                         // Damage (Green -N)
-                        this.ctx.fillStyle = '#2ecc71'; 
+                        this.ctx.fillStyle = '#2ecc71';
                         this.ctx.font = 'bold 24px Arial';
                         this.ctx.strokeText(`-${actualDmg}`, cx, cy);
                         this.ctx.fillText(`-${actualDmg}`, cx, cy);
@@ -319,22 +319,7 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        // 1. Draw Reachable Overlay (Bottom Layer) - 显示所有可移动的格子
-        if (this.state.phase === 'adventurer' && this.state.turnSystem) {
-            const reachable = this.state.turnSystem.getReachableTiles();
-            this.ctx.fillStyle = 'rgba(46, 204, 113, 0.15)'; // Faint Green
-
-            // 绘制所有可移动格
-            for (const t of reachable) {
-                if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
-
-                const rx = ox + t.x * ts;
-                const ry = oy + t.y * ts;
-                this.ctx.fillRect(rx + 2, ry + 2, ts - 4, ts - 4);
-            }
-        }
-
-        // 2. Draw Grid Lines (经纬纵横)
+        // 1. Draw Grid Lines (经纬纵横)
         this.ctx.strokeStyle = GameConfig.COLORS.GRID_LINE;
         this.ctx.lineWidth = 1;
         this.ctx.beginPath();
