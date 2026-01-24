@@ -32,8 +32,8 @@ export const GameConfig = {
         // New Components
         SKILL_BUTTON_WIDTH: 160,
         SKILL_BUTTON_HEIGHT: 60,
-        SKILL_BUTTON_X: 20,
-        SKILL_BUTTON_Y: 955, // 使用技能按钮往上 200px (从1155调整到955)
+        SKILL_BUTTON_X: 75, // 和棋盘格边框对齐 (从20调整到75)
+        SKILL_BUTTON_Y: 775, // 下移20px (从755调整到775)
 
         // Class Selection specific
         CLASS_TITLE_Y: 80,

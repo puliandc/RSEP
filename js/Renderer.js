@@ -1096,7 +1096,7 @@ export class Renderer {
 
         // Draw skill description text
         this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-        this.ctx.font = '16px "Songti SC", serif';
+        this.ctx.font = '24px "Songti SC", serif';
         this.ctx.textAlign = 'left';
         this.ctx.textBaseline = 'middle';
         this.ctx.fillText(classData.desc, x, y);
