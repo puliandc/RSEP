@@ -11,15 +11,15 @@ export const GameConfig = {
     // UI Layout Constants
     UI: {
         MARGIN: 20,
-        HEADER_Y: 60,
+        HEADER_Y: 30, // 顶部状态栏往上 30px
         HEADER_HEIGHT: 100,
 
         // Bottom Area Constants (Fixed positions for 750x1334)
         // Grid shifted UP by 85px, UI shifted DOWN by 100px
-        BOTTOM_UI_START: 825,
-        DICE_ROW_Y: 845,
-        SLOT_ROW_Y: 995,
-        BUTTON_Y: 1145,
+        BOTTOM_UI_START: 905, // 底部元素整体往下 80px
+        DICE_ROW_Y: 925, // 骰子行往下 80px
+        SLOT_ROW_Y: 1075, // 属性栏往下 80px
+        BUTTON_Y: 1225, // 回合开始按钮往下 80px
 
         DICE_SIZE: 100,
         DICE_GAP: 24,
@@ -33,7 +33,7 @@ export const GameConfig = {
         SKILL_BUTTON_WIDTH: 160,
         SKILL_BUTTON_HEIGHT: 60,
         SKILL_BUTTON_X: 20,
-        SKILL_BUTTON_Y: 1155,
+        SKILL_BUTTON_Y: 955, // 使用技能按钮往上 200px (从1155调整到955)
 
         // Class Selection specific
         CLASS_TITLE_Y: 80,

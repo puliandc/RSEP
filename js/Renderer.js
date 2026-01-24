@@ -545,7 +545,16 @@ export class Renderer {
 
         this.ctx.beginPath();
         const r = 10;
-        this.ctx.roundRect(button.x, button.y, button.w, button.h, [r]);
+        // 绘制圆角矩形
+        this.ctx.moveTo(button.x + r, button.y);
+        this.ctx.lineTo(button.x + button.w - r, button.y);
+        this.ctx.quadraticCurveTo(button.x + button.w, button.y, button.x + button.w, button.y + r);
+        this.ctx.lineTo(button.x + button.w, button.y + button.h - r);
+        this.ctx.quadraticCurveTo(button.x + button.w, button.y + button.h, button.x + button.w - r, button.y + button.h);
+        this.ctx.lineTo(button.x + r, button.y + button.h);
+        this.ctx.quadraticCurveTo(button.x, button.y + button.h, button.x, button.y + button.h - r);
+        this.ctx.lineTo(button.x, button.y + r);
+        this.ctx.quadraticCurveTo(button.x, button.y, button.x + r, button.y);
         this.ctx.fill();
 
         // Border
@@ -640,7 +649,17 @@ export class Renderer {
         this.ctx.shadowOffsetY = 2;
 
         this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, [12]);
+        const radius = 12;
+        // 绘制圆角矩形
+        this.ctx.moveTo(x + radius, y);
+        this.ctx.lineTo(x + w - radius, y);
+        this.ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+        this.ctx.lineTo(x + w, y + h - radius);
+        this.ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+        this.ctx.lineTo(x + radius, y + h);
+        this.ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+        this.ctx.lineTo(x, y + radius);
+        this.ctx.quadraticCurveTo(x, y, x + radius, y);
         this.ctx.fill();
 
         // Border
@@ -865,7 +884,17 @@ export class Renderer {
         // Background
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
         this.ctx.beginPath();
-        this.ctx.roundRect(x, y, w, h, [8]);
+        const r = 8;
+        // 绘制圆角矩形
+        this.ctx.moveTo(x + r, y);
+        this.ctx.lineTo(x + w - r, y);
+        this.ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        this.ctx.lineTo(x + w, y + h - r);
+        this.ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        this.ctx.lineTo(x + r, y + h);
+        this.ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        this.ctx.lineTo(x, y + r);
+        this.ctx.quadraticCurveTo(x, y, x + r, y);
         this.ctx.fill();
 
         // Title
@@ -986,7 +1015,16 @@ export class Renderer {
 
         this.ctx.beginPath();
         const r = 10;
-        this.ctx.roundRect(btn.x, btn.y, btn.w, btn.h, [r]);
+        // 绘制圆角矩形
+        this.ctx.moveTo(btn.x + r, btn.y);
+        this.ctx.lineTo(btn.x + btn.w - r, btn.y);
+        this.ctx.quadraticCurveTo(btn.x + btn.w, btn.y, btn.x + btn.w, btn.y + r);
+        this.ctx.lineTo(btn.x + btn.w, btn.y + btn.h - r);
+        this.ctx.quadraticCurveTo(btn.x + btn.w, btn.y + btn.h, btn.x + btn.w - r, btn.y + btn.h);
+        this.ctx.lineTo(btn.x + r, btn.y + btn.h);
+        this.ctx.quadraticCurveTo(btn.x, btn.y + btn.h, btn.x, btn.y + btn.h - r);
+        this.ctx.lineTo(btn.x, btn.y + r);
+        this.ctx.quadraticCurveTo(btn.x, btn.y, btn.x + r, btn.y);
         this.ctx.fill();
 
         // Border

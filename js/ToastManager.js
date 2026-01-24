@@ -80,11 +80,22 @@ export class ToastManager {
         const w = textMetrics.width + paddingX * 2;
         const h = 28 + paddingY * 2; // Approx text height 28
 
-        // Draw Bg
+        // Draw Bg - 使用兼容方式绘制圆角矩形
         ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
         ctx.beginPath();
         const r = 12;
-        ctx.roundRect(x - w / 2, y - h / 2, w, h, [r]);
+        const rx = x - w / 2;
+        const ry = y - h / 2;
+        // 绘制圆角矩形
+        ctx.moveTo(rx + r, ry);
+        ctx.lineTo(rx + w - r, ry);
+        ctx.quadraticCurveTo(rx + w, ry, rx + w, ry + r);
+        ctx.lineTo(rx + w, ry + h - r);
+        ctx.quadraticCurveTo(rx + w, ry + h, rx + w - r, ry + h);
+        ctx.lineTo(rx + r, ry + h);
+        ctx.quadraticCurveTo(rx, ry + h, rx, ry + h - r);
+        ctx.lineTo(rx, ry + r);
+        ctx.quadraticCurveTo(rx, ry, rx + r, ry);
         ctx.fill();
 
         // Draw Border
