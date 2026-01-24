@@ -43,6 +43,15 @@ export default class Main {
             console.log(`[浏览器环境] Canvas 尺寸: ${this.canvas.width} x ${this.canvas.height}`);
         }
 
+        // 获取pencil画布
+        this.pencilCanvas = null;
+        if (!isWeChatGame) {
+            this.pencilCanvas = document.getElementById('pencilCanvas');
+            if (this.pencilCanvas) {
+                console.log(`[浏览器环境] Pencil Canvas 尺寸: ${this.pencilCanvas.width} x ${this.pencilCanvas.height}`);
+            }
+        }
+
         this.gameState = new GameState();
         this.gameState.toastManager = new ToastManager(); // Initialize ToastManager
         this.gameState.animationManager = new AnimationManager(); // Initialize AnimationManager
@@ -147,7 +156,37 @@ export default class Main {
             this.renderer.render();
         }
 
+        // 将游戏渲染结果复制到pencil画布
+        this.copyToPencilCanvas();
+
         this._requestAnimationFrame(this._boundLoop);
+    }
+
+    // 将游戏渲染结果复制到pencil画布
+    copyToPencilCanvas() {
+        if (!this.pencilCanvas || !this.canvas) return;
+
+        const pencilCtx = this.pencilCanvas.getContext('2d');
+        if (!pencilCtx) return;
+
+        // 清空pencil画布
+        pencilCtx.clearRect(0, 0, this.pencilCanvas.width, this.pencilCanvas.height);
+
+        // 计算缩放比例，使游戏画布内容适应pencil画布
+        const scaleX = this.pencilCanvas.width / this.canvas.width;
+        const scaleY = this.pencilCanvas.height / this.canvas.height;
+        const scale = Math.min(scaleX, scaleY);
+
+        // 计算居中位置
+        const offsetX = (this.pencilCanvas.width - this.canvas.width * scale) / 2;
+        const offsetY = (this.pencilCanvas.height - this.canvas.height * scale) / 2;
+
+        // 绘制游戏画布内容到pencil画布
+        pencilCtx.drawImage(
+            this.canvas,
+            0, 0, this.canvas.width, this.canvas.height,
+            offsetX, offsetY, this.canvas.width * scale, this.canvas.height * scale
+        );
     }
 
     getLogicalSize() {
@@ -196,11 +235,11 @@ export default class Main {
         const betweenPanelX = Math.floor((width - betweenPanelW) / 2);
         const betweenPanelY = Math.floor((height - betweenPanelH) / 2);
 
-        // Skill Button (Right side of dice)
-        const skillBtnSize = ui.SKILL_BUTTON_SIZE;
-        // Position it to the right of the last die, with some gap.
-        const skillBtnX = diceRowX + diceRowW + 10;
-        const skillBtnY = diceRowY + (ui.DICE_SIZE - skillBtnSize) / 2;
+        // Skill Button (Left side)
+        const skillBtnWidth = ui.SKILL_BUTTON_WIDTH;
+        const skillBtnHeight = ui.SKILL_BUTTON_HEIGHT;
+        const skillBtnX = ui.SKILL_BUTTON_X;
+        const skillBtnY = ui.SKILL_BUTTON_Y;
 
         // Class Selection Layout
         const cTitleY = ui.CLASS_TITLE_Y;
@@ -264,7 +303,7 @@ export default class Main {
                     range: { x: betweenPanelX + 310, y: betweenPanelY + 180, w: 260, h: 60 }
                 }
             },
-            skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnSize, h: skillBtnSize },
+            skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnWidth, h: skillBtnHeight },
             classSelection: classRects
         };
     }

@@ -568,6 +568,8 @@ export class Renderer {
         // Skill Button
         if (layout.skillButton) {
             this.drawSkillButton(layout.skillButton);
+            // Draw Skill Description
+            this.drawSkillDescription(layout.skillButton);
         }
 
         // Dragging Die
@@ -999,9 +1001,8 @@ export class Renderer {
 
     drawSkillButton(rect) {
         const used = this.state.levelSkillUsed;
-        const r = rect.w / 2;
-        const cx = rect.x + r;
-        const cy = rect.y + r;
+        const cx = rect.x + rect.w / 2;
+        const cy = rect.y + rect.h / 2;
 
         // Breathing Glow (if available)
         if (!used) {
@@ -1010,16 +1011,24 @@ export class Renderer {
             this.ctx.save();
             this.ctx.shadowColor = '#e67e22';
             this.ctx.shadowBlur = 15 + Math.sin(time) * 10;
-            this.ctx.beginPath();
-            this.ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
             this.ctx.fillStyle = `rgba(230, 126, 34, ${alpha})`;
-            this.ctx.fill();
+            this.ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
             this.ctx.restore();
         }
 
-        // Button Shape (Circle/Seal)
+        // Button Shape (Rectangle) - 使用兼容方式绘制圆角矩形
         this.ctx.beginPath();
-        this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        const radius = 8;
+        // 绘制圆角矩形
+        this.ctx.moveTo(rect.x + radius, rect.y);
+        this.ctx.lineTo(rect.x + rect.w - radius, rect.y);
+        this.ctx.quadraticCurveTo(rect.x + rect.w, rect.y, rect.x + rect.w, rect.y + radius);
+        this.ctx.lineTo(rect.x + rect.w, rect.y + rect.h - radius);
+        this.ctx.quadraticCurveTo(rect.x + rect.w, rect.y + rect.h, rect.x + rect.w - radius, rect.y + rect.h);
+        this.ctx.lineTo(rect.x + radius, rect.y + rect.h);
+        this.ctx.quadraticCurveTo(rect.x, rect.y + rect.h, rect.x, rect.y + rect.h - radius);
+        this.ctx.lineTo(rect.x, rect.y + radius);
+        this.ctx.quadraticCurveTo(rect.x, rect.y, rect.x + radius, rect.y);
 
         this.ctx.fillStyle = used ? '#95a5a6' : '#e67e22'; // Orange for active, Gray for used
         this.ctx.fill();
@@ -1030,10 +1039,29 @@ export class Renderer {
 
         // Text/Icon
         this.ctx.fillStyle = '#fff';
-        this.ctx.font = 'bold 24px "Songti SC", serif';
+        this.ctx.font = 'bold 18px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText('技', cx, cy);
+        this.ctx.fillText('使用技能', cx, cy);
+    }
+
+    drawSkillDescription(skillButtonRect) {
+        const playerClass = this.state.player.class;
+        if (!playerClass) return;
+
+        const classData = ClassData[playerClass];
+        if (!classData || !classData.desc) return;
+
+        // Calculate position to the right of skill button
+        const x = skillButtonRect.x + skillButtonRect.w + 20;
+        const y = skillButtonRect.y + skillButtonRect.h / 2;
+
+        // Draw skill description text
+        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+        this.ctx.font = '16px "Songti SC", serif';
+        this.ctx.textAlign = 'left';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.fillText(classData.desc, x, y);
     }
 }
 

@@ -6,7 +6,7 @@ export const GameConfig = {
     // Canvas & Grid (Adapted for 750px width)
     TILE_SIZE: 100,
     GRID_OFFSET_X: 75, // (750 - 6 * 100) / 2
-    GRID_OFFSET_Y: 95,
+    GRID_OFFSET_Y: 155, // 战场区域往下移60px，避免被顶部信息栏遮挡
 
     // UI Layout Constants
     UI: {
@@ -30,9 +30,10 @@ export const GameConfig = {
         BUTTON_HEIGHT: 80,
 
         // New Components
-        SKILL_BUTTON_SIZE: 80,
-        SKILL_BUTTON_X: 620,
-        SKILL_BUTTON_Y: 1145,
+        SKILL_BUTTON_WIDTH: 160,
+        SKILL_BUTTON_HEIGHT: 60,
+        SKILL_BUTTON_X: 20,
+        SKILL_BUTTON_Y: 1155,
 
         // Class Selection specific
         CLASS_TITLE_Y: 80,
