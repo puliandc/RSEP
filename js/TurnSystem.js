@@ -434,71 +434,71 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            const moveCount = (monster.type === 'spider' || monster.type === 'boss') ? 2 : 1;
-            let currentX = monster.x;
-            let currentY = monster.y;
+            // 获取怪物速度（如果没有速度属性，使用默认值4）
+            const speed = monster.speed || 4;
 
-            for (let i = 0; i < moveCount; i++) {
-                const distToPlayer = Math.max(Math.abs(currentX - player.x), Math.abs(currentY - player.y));
-                const hasLOS = this.hasLineOfSight(currentX, currentY, player.x, player.y);
+            // 计算所有可达位置及其成本
+            const reachablePositions = this.getReachablePositions(monster.x, monster.y, speed);
 
-                if (monster.type !== 'skeleton' && monster.range === 1 && distToPlayer <= 1 && hasLOS) break;
+            // 三阶段优先级判断
+            let bestMove = null;
 
-                const candidates = [
-                    { x: currentX, y: currentY, cost: 0 },
-                    { x: currentX + 1, y: currentY, cost: 2 },
-                    { x: currentX - 1, y: currentY, cost: 2 },
-                    { x: currentX, y: currentY + 1, cost: 2 },
-                    { x: currentX, y: currentY - 1, cost: 2 },
-                    { x: currentX + 1, y: currentY + 1, cost: 3 },
-                    { x: currentX + 1, y: currentY - 1, cost: 3 },
-                    { x: currentX - 1, y: currentY + 1, cost: 3 },
-                    { x: currentX - 1, y: currentY - 1, cost: 3 }
-                ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === currentX && p.y === currentY));
+            // 1. 首选目标：处于最大射程视线的空地格
+            const maxRange = monster.range;
+            const firstPriority = reachablePositions.filter(pos => {
+                const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                return dist === maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+            });
 
-                let bestMove = null;
-                let bestScore = -Infinity;
+            if (firstPriority.length > 0) {
+                // 选择成本最低的位置
+                bestMove = firstPriority.reduce((best, current) => 
+                    current.cost < best.cost ? current : best
+                );
+            }
 
-                for (const tile of candidates) {
-                    const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
-                    const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
+            // 2. 次选目标：任意射程内且有视线的空地格
+            if (!bestMove) {
+                const secondPriority = reachablePositions.filter(pos => {
+                    const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                    return dist <= maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+                });
 
-                    let score = 0;
-
-                    if (los) score += 1000;
-
-                    if (monster.range > 1) {
-                        const idealDist = monster.range;
-                        const diff = Math.abs(d - idealDist);
-                        score -= diff * 10;
-                        if (d < 2) score -= 20;
-                    } else {
-                        const idealDist = 1;
-                        const diff = Math.abs(d - idealDist);
-                        score -= diff * 10;
-                    }
-
-                    if (!los) {
-                        score -= d * 5;
-                    }
-
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestMove = tile;
-                    }
+                if (secondPriority.length > 0) {
+                    // 选择成本最低的位置
+                    bestMove = secondPriority.reduce((best, current) => 
+                        current.cost < best.cost ? current : best
+                    );
                 }
+            }
 
-                if (bestMove && (bestMove.x !== currentX || bestMove.y !== currentY)) {
-                    this.monsterMoveQueue.push({
-                        monster: monster,
-                        fromX: currentX,
-                        fromY: currentY,
-                        toX: bestMove.x,
-                        toY: bestMove.y
-                    });
-                    currentX = bestMove.x;
-                    currentY = bestMove.y;
-                }
+            // 3. 保底目标：尽可能向玩家靠近
+            if (!bestMove && reachablePositions.length > 0) {
+                // 计算每个位置到玩家的距离
+                reachablePositions.forEach(pos => {
+                    pos.distToPlayer = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                });
+
+                // 选择距离玩家最近的位置，如果距离相同选择成本最低的
+                bestMove = reachablePositions.reduce((best, current) => {
+                    if (current.distToPlayer < best.distToPlayer) {
+                        return current;
+                    } else if (current.distToPlayer === best.distToPlayer) {
+                        return current.cost < best.cost ? current : best;
+                    }
+                    return best;
+                });
+            }
+
+            // 执行移动
+            if (bestMove && (bestMove.x !== monster.x || bestMove.y !== monster.y)) {
+                this.monsterMoveQueue.push({
+                    monster: monster,
+                    fromX: monster.x,
+                    fromY: monster.y,
+                    toX: bestMove.x,
+                    toY: bestMove.y
+                });
             }
         }
     }
@@ -534,66 +534,127 @@ export class TurnSystem {
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            const moveCount = (monster.type === 'spider' || monster.type === 'boss') ? 2 : 1;
+            // 获取怪物速度（如果没有速度属性，使用默认值4）
+            const speed = monster.speed || 4;
 
-            for (let i = 0; i < moveCount; i++) {
-                const distToPlayer = Math.max(Math.abs(monster.x - player.x), Math.abs(monster.y - player.y));
-                const hasLOS = this.hasLineOfSight(monster.x, monster.y, player.x, player.y);
+            // 计算所有可达位置及其成本
+            const reachablePositions = this.getReachablePositions(monster.x, monster.y, speed);
 
-                if (monster.type !== 'skeleton' && monster.range === 1 && distToPlayer <= 1 && hasLOS) break;
+            // 三阶段优先级判断
+            let bestMove = null;
 
-                const candidates = [
-                    { x: monster.x, y: monster.y, cost: 0 },
-                    { x: monster.x + 1, y: monster.y, cost: 2 },
-                    { x: monster.x - 1, y: monster.y, cost: 2 },
-                    { x: monster.x, y: monster.y + 1, cost: 2 },
-                    { x: monster.x, y: monster.y - 1, cost: 2 },
-                    { x: monster.x + 1, y: monster.y + 1, cost: 3 },
-                    { x: monster.x + 1, y: monster.y - 1, cost: 3 },
-                    { x: monster.x - 1, y: monster.y + 1, cost: 3 },
-                    { x: monster.x - 1, y: monster.y - 1, cost: 3 }
-                ].filter(p => !this.isBlocked(p.x, p.y) || (p.x === monster.x && p.y === monster.y));
+            // 1. 首选目标：处于最大射程视线的空地格
+            const maxRange = monster.range;
+            const firstPriority = reachablePositions.filter(pos => {
+                const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                return dist === maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+            });
 
-                let bestMove = null;
-                let bestScore = -Infinity;
+            if (firstPriority.length > 0) {
+                // 选择成本最低的位置
+                bestMove = firstPriority.reduce((best, current) => 
+                    current.cost < best.cost ? current : best
+                );
+            }
 
-                for (const tile of candidates) {
-                    const d = Math.max(Math.abs(tile.x - player.x), Math.abs(tile.y - player.y));
-                    const los = this.hasLineOfSight(tile.x, tile.y, player.x, player.y);
+            // 2. 次选目标：任意射程内且有视线的空地格
+            if (!bestMove) {
+                const secondPriority = reachablePositions.filter(pos => {
+                    const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                    return dist <= maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+                });
 
-                    let score = 0;
+                if (secondPriority.length > 0) {
+                    // 选择成本最低的位置
+                    bestMove = secondPriority.reduce((best, current) => 
+                        current.cost < best.cost ? current : best
+                    );
+                }
+            }
 
-                    if (los) score += 1000;
+            // 3. 保底目标：尽可能向玩家靠近
+            if (!bestMove && reachablePositions.length > 0) {
+                // 计算每个位置到玩家的距离
+                reachablePositions.forEach(pos => {
+                    pos.distToPlayer = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
+                });
 
-                    if (monster.range > 1) {
-                        const idealDist = monster.range;
-                        const diff = Math.abs(d - idealDist);
-                        score -= diff * 10;
-                        if (d < 2) score -= 20;
-                    } else {
-                        const idealDist = 1;
-                        const diff = Math.abs(d - idealDist);
-                        score -= diff * 10;
+                // 选择距离玩家最近的位置，如果距离相同选择成本最低的
+                bestMove = reachablePositions.reduce((best, current) => {
+                    if (current.distToPlayer < best.distToPlayer) {
+                        return current;
+                    } else if (current.distToPlayer === best.distToPlayer) {
+                        return current.cost < best.cost ? current : best;
                     }
+                    return best;
+                });
+            }
 
-                    if (!los) {
-                        score -= d * 5;
-                    }
+            // 执行移动
+            if (bestMove && (bestMove.x !== monster.x || bestMove.y !== monster.y)) {
+                monster.x = bestMove.x;
+                monster.y = bestMove.y;
+                monster.visualX = monster.x;
+                monster.visualY = monster.y;
+            }
+        }
+    }
 
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestMove = tile;
-                    }
+    // 计算从起点开始，在速度限制内的所有可达位置
+    getReachablePositions(startX, startY, maxSpeed) {
+        const positions = [];
+        const visited = new Set();
+        const queue = [{ x: startX, y: startY, cost: 0 }];
+
+        visited.add(`${startX},${startY}`);
+
+        while (queue.length > 0) {
+            const current = queue.shift();
+
+            // 生成所有可能的相邻位置
+            const directions = [
+                { dx: 1, dy: 0, cost: 2 },   // 右
+                { dx: -1, dy: 0, cost: 2 },  // 左
+                { dx: 0, dy: 1, cost: 2 },   // 下
+                { dx: 0, dy: -1, cost: 2 },  // 上
+                { dx: 1, dy: 1, cost: 3 },   // 右下
+                { dx: 1, dy: -1, cost: 3 },  // 右上
+                { dx: -1, dy: 1, cost: 3 },  // 左下
+                { dx: -1, dy: -1, cost: 3 }  // 左上
+            ];
+
+            for (const dir of directions) {
+                const newX = current.x + dir.dx;
+                const newY = current.y + dir.dy;
+                const newCost = current.cost + dir.cost;
+
+                // 检查是否在网格范围内
+                if (newX < 0 || newY < 0 || newX >= this.state.grid.cols || newY >= this.state.grid.rows) {
+                    continue;
                 }
 
-                if (bestMove) {
-                    monster.x = bestMove.x;
-                    monster.y = bestMove.y;
-                    monster.visualX = monster.x;
-                    monster.visualY = monster.y;
+                // 检查是否被阻挡
+                if (this.isBlocked(newX, newY)) {
+                    continue;
+                }
+
+                // 检查是否在速度限制内
+                if (newCost > maxSpeed) {
+                    continue;
+                }
+
+                // 检查是否已经访问过
+                const key = `${newX},${newY}`;
+                if (!visited.has(key)) {
+                    visited.add(key);
+                    const newPos = { x: newX, y: newY, cost: newCost };
+                    queue.push(newPos);
+                    positions.push(newPos);
                 }
             }
         }
+
+        return positions;
     }
 
     executeMonsterAttack() {
