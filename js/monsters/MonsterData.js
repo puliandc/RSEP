@@ -4,7 +4,7 @@ export const MonsterData = {
         name: '五毒·蝎', // Scorpion/Spider
         hp: 2,
         attack: 2,
-        defense: 0,
+        defense: 4,
         range: 1,
         color: '#8e44ad'
     },

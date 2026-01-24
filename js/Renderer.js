@@ -161,7 +161,7 @@ export class Renderer {
         const cy = oy + p.y * ts + ts / 2;
         const r = ts / 2 - 5;
 
-        // Player Circle (六扇门)
+        // Player Circle
         this.ctx.beginPath();
         this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
         this.ctx.fillStyle = GameConfig.COLORS.PLAYER || '#3498db';
@@ -171,12 +171,22 @@ export class Renderer {
         this.ctx.lineWidth = 3;
         this.ctx.stroke();
 
-        // Player Icon/Text
+        // Player Icon/Text - 显示当前职业名称
         this.ctx.fillStyle = '#fff';
         this.ctx.font = 'bold 32px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText('官', cx, cy);
+        
+        // 获取当前职业名称
+        let playerText = '官';
+        if (this.state.player.class) {
+            const classData = ClassData[this.state.player.class];
+            if (classData && classData.name) {
+                playerText = classData.name[0]; // 显示职业名称的第一个字
+            }
+        }
+        
+        this.ctx.fillText(playerText, cx, cy);
     }
 
     drawMonsters() {
