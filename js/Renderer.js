@@ -84,6 +84,9 @@ export class Renderer {
         // this.drawPlayer...
         this.drawPlayer();
         this.drawMonsters();
+        
+        // Draw Reachable Tiles (可移动范围提示)
+        this.drawReachableTiles();
 
         this.drawUI();
 
@@ -316,11 +319,12 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        // 1. Draw Reachable Overlay (Bottom Layer)
+        // 1. Draw Reachable Overlay (Bottom Layer) - 显示所有可移动的格子
         if (this.state.phase === 'adventurer' && this.state.turnSystem) {
             const reachable = this.state.turnSystem.getReachableTiles();
             this.ctx.fillStyle = 'rgba(46, 204, 113, 0.15)'; // Faint Green
 
+            // 绘制所有可移动格
             for (const t of reachable) {
                 if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
 
@@ -1110,6 +1114,30 @@ export class Renderer {
         this.ctx.textAlign = 'left';
         this.ctx.textBaseline = 'middle';
         this.ctx.fillText(classData.desc, x, y);
+    }
+
+    drawReachableTiles() {
+        // 只在adventurer相位显示可移动范围
+        if (this.state.phase !== 'adventurer' || !this.state.turnSystem) return;
+
+        const ts = GameConfig.TILE_SIZE;
+        const ox = GameConfig.GRID_OFFSET_X;
+        const oy = GameConfig.GRID_OFFSET_Y;
+
+        // 获取可移动范围
+        const reachable = this.state.turnSystem.getReachableTiles();
+        if (reachable.length === 0) return;
+
+        // 绘制可移动范围的绿色高亮提示
+        this.ctx.fillStyle = 'rgba(46, 204, 113, 0.15)'; // Faint Green
+
+        for (const t of reachable) {
+            if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
+
+            const rx = ox + t.x * ts;
+            const ry = oy + t.y * ts;
+            this.ctx.fillRect(rx + 2, ry + 2, ts - 4, ts - 4);
+        }
     }
 }
 

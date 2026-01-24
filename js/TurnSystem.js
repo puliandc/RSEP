@@ -677,9 +677,14 @@ export class TurnSystem {
             const damage = Math.floor(totalAttack / def);
             console.log(`Monster Attack! Total: ${totalAttack}, Def: ${def}, Dmg: ${damage}`);
 
-            if (damage > 0) {
-                this.state.player.hp = Math.max(0, this.state.player.hp - damage);
-                this.log(`受到攻击，失去 ${damage} 点体力`, 'damage');
+            // 无论是否造成伤害，都显示攻击提示
+            if (this.state.player.hp > 0) {
+                if (damage > 0) {
+                    this.state.player.hp = Math.max(0, this.state.player.hp - damage);
+                    this.log(`受到攻击，失去 ${damage} 点体力`, 'damage');
+                } else {
+                    this.log(`受到攻击，未失去体力`, 'info');
+                }
 
                 // Player Hit Animation
                 if (this.state.animationManager) {
@@ -694,8 +699,15 @@ export class TurnSystem {
                     });
                     this.state.animationManager.add('burst', px, py, { color: GameConfig.COLORS.DANGER });
                 }
-            } else {
-                this.log('格挡了攻击', 'info');
+
+                // 显示toast提示
+                if (this.state.toastManager) {
+                    if (damage > 0) {
+                        this.state.toastManager.show(`受到 ${totalAttack} 点攻击，失去 ${damage} 点体力`, 'error');
+                    } else {
+                        this.state.toastManager.show(`受到 ${totalAttack} 点攻击，未失去体力`, 'info');
+                    }
+                }
             }
         }
 
@@ -773,41 +785,27 @@ export class TurnSystem {
     getReachableTiles() {
         if (this.state.phase !== 'adventurer') return [];
 
-        const startNode = { x: this.state.player.x, y: this.state.player.y, cost: 0 };
-        const queue = [startNode];
-        const visited = new Set();
+        const startX = this.state.player.x;
+        const startY = this.state.player.y;
         const reachable = [];
 
-        // Helper key for Set
-        const key = (x, y) => `${x},${y}`;
-        visited.add(key(startNode.x, startNode.y));
+        // Generate neighbors (only immediate adjacent tiles)
+        // Offsets for 8 directions
+        const offsets = [
+            { dx: 1, dy: 0, c: 2 }, { dx: -1, dy: 0, c: 2 },
+            { dx: 0, dy: 1, c: 2 }, { dx: 0, dy: -1, c: 2 },
+            { dx: 1, dy: 1, c: 3 }, { dx: 1, dy: -1, c: 3 },
+            { dx: -1, dy: 1, c: 3 }, { dx: -1, dy: -1, c: 3 }
+        ];
 
-        while (queue.length > 0) {
-            const current = queue.shift();
+        for (const o of offsets) {
+            const nx = startX + o.dx;
+            const ny = startY + o.dy;
+            const nCost = o.c;
 
-            // Generate neighbors
-            // Offsets for 8 directions
-            const offsets = [
-                { dx: 1, dy: 0, c: 2 }, { dx: -1, dy: 0, c: 2 },
-                { dx: 0, dy: 1, c: 2 }, { dx: 0, dy: -1, c: 2 },
-                { dx: 1, dy: 1, c: 3 }, { dx: 1, dy: -1, c: 3 },
-                { dx: -1, dy: 1, c: 3 }, { dx: -1, dy: -1, c: 3 }
-            ];
-
-            for (const o of offsets) {
-                const nx = current.x + o.dx;
-                const ny = current.y + o.dy;
-                const nCost = current.cost + o.c;
-
-                // Check bounds and cost
-                if (nCost <= this.state.turn.footworkRemaining && !this.isBlocked(nx, ny)) {
-                    if (!visited.has(key(nx, ny))) {
-                        visited.add(key(nx, ny));
-                        const nextNode = { x: nx, y: ny, cost: nCost };
-                        queue.push(nextNode);
-                        reachable.push(nextNode);
-                    }
-                }
+            // Check bounds and cost
+            if (nCost <= this.state.turn.footworkRemaining && !this.isBlocked(nx, ny)) {
+                reachable.push({ x: nx, y: ny, cost: nCost });
             }
         }
         return reachable;
