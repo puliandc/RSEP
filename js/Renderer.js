@@ -2,10 +2,14 @@ import { GameConfig } from './GameConfig.js';
 import { ClassData } from './ClassSystem.js';
 
 export class Renderer {
-    constructor(canvas, gameState) {
+    constructor(canvas, gameState, dpr, logicalWidth, logicalHeight) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         this.state = gameState;
+
+        this.dpr = dpr || 1;
+        this.logicalWidth = logicalWidth || canvas.width;
+        this.logicalHeight = logicalHeight || canvas.height;
 
         // Static Layer Cache
         const isWeChat = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
@@ -16,26 +20,18 @@ export class Renderer {
         this.lastHeight = 0;
 
         // Transition State
-        this.fadeAlpha = 1.0; // Start black
-        this.fadeState = 'in'; // 'in' = Fade Black -> Transparent
+        this.fadeAlpha = 1.0;
+        this.fadeState = 'in';
 
-        const dpr = (canvas && typeof canvas.devicePixelRatio === 'number' && canvas.devicePixelRatio > 0)
-            ? canvas.devicePixelRatio
-            : 1;
-
-        if (dpr !== 1 && this.ctx && typeof this.ctx.setTransform === 'function') {
+        if (this.dpr !== 1 && this.ctx && typeof this.ctx.setTransform === 'function') {
             this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-            this.ctx.scale(dpr, dpr);
+            this.ctx.scale(this.dpr, this.dpr);
         }
     }
 
     render() {
-        const width = (this.canvas && typeof this.canvas.logicalWidth === 'number' && this.canvas.logicalWidth > 0)
-            ? this.canvas.logicalWidth
-            : this.canvas.width;
-        const height = (this.canvas && typeof this.canvas.logicalHeight === 'number' && this.canvas.logicalHeight > 0)
-            ? this.canvas.logicalHeight
-            : this.canvas.height;
+        const width = this.logicalWidth;
+        const height = this.logicalHeight;
 
         // Resize Static Canvas if needed
         if (this.staticCanvas.width !== width || this.staticCanvas.height !== height) {
@@ -256,6 +252,30 @@ export class Renderer {
                     this.ctx.fillText('👣', cx, topY);
                 }
             }
+
+            // --- Monster Attribute Badges (ATK / DEF) ---
+            this.ctx.save();
+            this.ctx.font = 'bold 20px "Songti SC", serif';
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'middle';
+
+            // 1. Attack (Top Left)
+            const atkX = cx - r + 5;
+            const atkY = cy - r + 5;
+            this.ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            this.ctx.fillRect(atkX - 15, atkY - 12, 45, 24); // Small bg
+            this.ctx.fillStyle = GameConfig.COLORS.ATTACK;
+            this.ctx.fillText(`攻${m.attack}`, atkX + 8, atkY);
+
+            // 2. Defense (Top Right)
+            const defX = cx + r - 5;
+            const defY = cy - r + 5;
+            this.ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            this.ctx.fillRect(defX - 30, defY - 12, 45, 24); // Small bg
+            this.ctx.fillStyle = GameConfig.COLORS.DEFENSE;
+            this.ctx.fillText(`防${m.defense}`, defX - 8, defY);
+
+            this.ctx.restore();
 
             // Damage Preview (Player Phase)
             if (this.state.phase === 'adventurer' && this.state.turnSystem) {

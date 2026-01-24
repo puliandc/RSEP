@@ -20,16 +20,14 @@ export default class Main {
             this.canvas = wx.createCanvas();
 
             const sysInfo = wx.getSystemInfoSync();
-            const dpr = typeof sysInfo.pixelRatio === 'number' && sysInfo.pixelRatio > 0 ? sysInfo.pixelRatio : 1;
+            this.dpr = typeof sysInfo.pixelRatio === 'number' && sysInfo.pixelRatio > 0 ? sysInfo.pixelRatio : 1;
+            this.logicalWidth = sysInfo.windowWidth;
+            this.logicalHeight = sysInfo.windowHeight;
 
-            this.canvas.logicalWidth = sysInfo.windowWidth;
-            this.canvas.logicalHeight = sysInfo.windowHeight;
-            this.canvas.devicePixelRatio = dpr;
+            this.canvas.width = Math.floor(this.logicalWidth * this.dpr);
+            this.canvas.height = Math.floor(this.logicalHeight * this.dpr);
 
-            this.canvas.width = Math.floor(sysInfo.windowWidth * dpr);
-            this.canvas.height = Math.floor(sysInfo.windowHeight * dpr);
-
-            console.log(`[微信环境] Canvas 尺寸: ${this.canvas.width} x ${this.canvas.height} (logical ${this.canvas.logicalWidth} x ${this.canvas.logicalHeight}, dpr ${dpr})`);
+            console.log(`[微信环境] 逻辑尺寸: ${this.logicalWidth}x${this.logicalHeight}, DPR: ${this.dpr}, 物理尺寸: ${this.canvas.width}x${this.canvas.height}`);
         } else {
             // 浏览器环境
             this.canvas = document.getElementById('gameCanvas');
@@ -38,9 +36,13 @@ export default class Main {
                 this.canvas.id = 'gameCanvas';
                 document.body.appendChild(this.canvas);
             }
-            this.canvas.width = window.innerWidth;
-            this.canvas.height = window.innerHeight;
-            console.log(`[浏览器环境] Canvas 尺寸: ${this.canvas.width} x ${this.canvas.height}`);
+            this.logicalWidth = window.innerWidth;
+            this.logicalHeight = window.innerHeight;
+            this.dpr = window.devicePixelRatio || 1;
+
+            this.canvas.width = this.logicalWidth;
+            this.canvas.height = this.logicalHeight;
+            console.log(`[浏览器环境] 尺寸: ${this.canvas.width}x${this.canvas.height}`);
         }
 
         // 获取pencil画布
@@ -57,7 +59,7 @@ export default class Main {
         this.gameState.animationManager = new AnimationManager(); // Initialize AnimationManager
         this.turnSystem = new TurnSystem(this.gameState);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
-        this.renderer = new Renderer(this.canvas, this.gameState);
+        this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
         this.inputManager = new InputManager(this.canvas, this);
 
         this.viewport = { scale: 1, offsetX: 0, offsetY: 0 };
@@ -127,17 +129,26 @@ export default class Main {
     }
 
     resolveRequestAnimationFrame() {
-        const raf = (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function')
-            ? window.requestAnimationFrame.bind(window)
-            : null;
+        // 1. Try global requestAnimationFrame (Standard for WeChat and modern browsers)
+        if (typeof requestAnimationFrame === 'function') {
+            return requestAnimationFrame;
+        }
 
-        if (raf) return raf;
+        // 2. Try window scope
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            return window.requestAnimationFrame.bind(window);
+        }
 
+        // 3. Try canvas scope
         if (this.canvas && typeof this.canvas.requestAnimationFrame === 'function') {
             return this.canvas.requestAnimationFrame.bind(this.canvas);
         }
 
-        return null;
+        // 4. Fallback to setTimeout
+        console.warn('[Main] 无法找到 requestAnimationFrame，使用 setTimeout 降级方案');
+        return function (callback) {
+            return setTimeout(callback, 1000 / 60);
+        };
     }
 
     loop() {
@@ -191,8 +202,8 @@ export default class Main {
     }
 
     getLogicalSize() {
-        if (this.canvas && typeof this.canvas.logicalWidth === 'number' && typeof this.canvas.logicalHeight === 'number') {
-            return { width: this.canvas.logicalWidth, height: this.canvas.logicalHeight };
+        if (typeof this.logicalWidth === 'number' && typeof this.logicalHeight === 'number') {
+            return { width: this.logicalWidth, height: this.logicalHeight };
         }
 
         return { width: this.canvas.width, height: this.canvas.height };
@@ -322,12 +333,16 @@ export default class Main {
 
     onPointerDown(x, y) {
         const layout = this.gameState.ui.layout;
-        console.log('onPointerDown 被调用，阶段:', this.gameState.phase, '布局存在:', !!layout);
+        // 关键调试日志：记录点击坐标、当前阶段以及布局是否存在
+        console.log(`[Interaction] onPointerDown: phase=${this.gameState.phase}, virtualX=${Math.round(x)}, virtualY=${Math.round(y)}, layoutExists=${!!layout}`);
+
+        if (!layout) {
+            console.warn('[Interaction] UI 布局尚未初始化，忽略点击');
+            return false;
+        }
 
         if (this.gameState.phase === 'between_levels') {
-            console.log('进入 between_levels 处理分支');
             const choice = this.hitTestBetweenLevelChoice(x, y);
-            console.log('between_levels 点击，选择:', choice);
             if (choice) {
                 this.applyBetweenLevelChoice(choice);
                 return true;
