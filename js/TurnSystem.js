@@ -7,33 +7,7 @@ export class TurnSystem {
         this.classSystem = new ClassSystem(gameState);
     }
 
-    updateMonsterIntents() {
-        const p = this.state.player;
-        if (p.hp <= 0) return;
 
-        for (const m of this.state.monsters) {
-            if (m.hp <= 0) {
-                m.intent = null;
-                continue;
-            }
-
-            const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
-            const hasLOS = this.hasLineOfSight(m.x, m.y, p.x, p.y);
-
-            // Simple AI Logic Mirror
-            if (dist <= m.range && hasLOS) {
-                // Will Attack
-                // Calculate estimated damage? 
-                // Logic: damage = floor(attack / defense). Defense is determined by allocated dice.
-                // Intent should show Raw Attack or Net Damage? 
-                // Usually Raw Attack is safer as Def changes.
-                m.intent = { type: 'attack', value: m.attack };
-            } else {
-                // Will Move
-                m.intent = { type: 'move' };
-            }
-        }
-    }
 
     log(text, type = 'info') {
         if (!this.state.combatLog) this.state.combatLog = [];
@@ -61,9 +35,6 @@ export class TurnSystem {
 
         // Reset turn flags
         this.state.turn.skillUsed = this.state.turn.skillUsed || false;
-
-        // Calculate initial intents
-        this.updateMonsterIntents();
 
         console.log('Turn Started (Rolling)...');
     }
@@ -101,13 +72,8 @@ export class TurnSystem {
             ];
         }
 
-        // Apply Class Mods (Barbarian Reroll)
-        if (this.state.player.class === 'barbarian' && this.state.player.hp === 1) {
-            console.log("Barbarian Desperate Outbreak! Rerolling...");
-            if (this.state.toastManager) this.state.toastManager.show("【赤鬼】绝境爆发！", 'special');
-            dice = dice.map(d => ({ ...d, value: Math.floor(Math.random() * 6) + 1 }));
-            // TODO: Visual feedback
-        }
+        // Apply Class Mods via Hook
+        dice = this.classSystem.onRollDice(dice);
 
         this.state.energyDice = dice;
         this.log(`投掷点数: [${dice.map(d => d.value).join(', ')}]`, 'info');
@@ -117,14 +83,8 @@ export class TurnSystem {
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
 
-        let allowed = slotKey === 'footwork' || slotKey === 'subjugation' || slotKey === 'goldenBell';
-
-        // Ranger check
-        if (slotKey === 'range' && this.state.player.class === 'ranger') {
-            allowed = true;
-        }
-
-        if (!allowed) return false;
+        // Check if assignment is allowed via ClassSystem Hook
+        if (!this.classSystem.canAssignTo(slotKey)) return false;
 
         // Rule: Each slot can only have one die
         const existingDie = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
@@ -370,6 +330,13 @@ export class TurnSystem {
                 duration: 1000
             });
             this.state.animationManager.add('burst', mx, my, { color: GameConfig.COLORS.ATTACK });
+
+            // 添加随机角度的剑气特效
+            this.state.animationManager.add('slash', mx, my, {
+                angle: Math.random() * Math.PI * 2,
+                size: 50,
+                duration: 400
+            });
         }
 
         console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
@@ -379,38 +346,8 @@ export class TurnSystem {
     executeEndTurn() {
         if (this.state.phase !== 'adventurer') return false;
 
-        // Paladin Skill: Save Unused Die
-        if (this.state.player.class === 'paladin') {
-            // "If there are unused dice, retain one to next turn"
-            // Find max value unused die (not assigned)??
-            // Actually, in this flow, ALL dice are assigned to slots to generate points.
-            // "Unused" likely implies "Points remaining" which is converted back to die?
-            // OR the player explicitly chooses NOT to use a die?
-            // User requirement: "System automatically retains max value die".
-            // Since all dice are "rolled" into points, we need to see what *dice* are left?
-            // The dice objects themselves are assigned.
-            // If I assigned a 6 to Attack, and didn't attack, I have Attack Points.
-            // I don't have the "Die" anymore in a tangible sense?
-            // Interpretation: If I have enough points remaining to reconstitute a die?
-            // E.g. Remaining Attack = 5. Save a 5-value die?
-            // Yes, let's do that. Max(Remaining Footwork, Remaining Attack, Remaining Def).
-            // Cap at 6.
-
-            const maxRem = Math.max(
-                this.state.turn.footworkRemaining,
-                this.state.turn.subjugationRemaining,
-                this.state.turn.goldenBellTotal // Def is not "remaining" usually, but "total"?
-            );
-
-            if (maxRem > 0) {
-                const val = Math.min(6, maxRem);
-                this.state.savedDie = { id: 'saved', value: val, assignedTo: null };
-                console.log("Paladin stored die:", val);
-                if (this.state.toastManager) {
-                    this.state.toastManager.show(`保留了点数为 ${val} 的骰子`, 'info');
-                }
-            }
-        }
+        // Class-specific End Turn hook (e.g. Paladin saving dice)
+        this.classSystem.onTurnEnd();
 
         // Initialize monster movement animation
         this.state.phase = 'monster_move';
@@ -720,66 +657,11 @@ export class TurnSystem {
     }
 
     useActiveSkill() {
-        const pClass = this.state.player.class;
-
-        // Active Skills are per level for Wizard/Rogue
-        if (this.state.levelSkillUsed) {
-            console.log("Skill already used this level.");
-            if (this.state.toastManager) this.state.toastManager.show("技能本层已使用！", 'error');
-            return;
-        }
-
-        if (pClass === 'wizard') {
-            // Reroll all dice
-            console.log("Wizard Skill: Reroll All");
-            // Only allowed in Energy phase?
-            // Or any phase? Usually Energy phase.
-            if (this.state.phase !== 'energy') {
-                console.log("Can only use during Energy Phase");
-                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
-                return;
-            }
-            if (this.state.toastManager) this.state.toastManager.show("【阴阳师】逆转乾坤！", 'special');
-
-            // Flash Animation
-            if (this.state.animationManager) {
-                this.state.animationManager.add('flash', GameConfig.DESIGN_WIDTH / 2, GameConfig.DESIGN_HEIGHT / 2, {
-                    color: '#d4af37',
-                    radius: 300,
-                    duration: 500
-                });
-            }
-
-            this.rollEnergyDice();
-            this.state.levelSkillUsed = true;
-            this.state.turn.skillUsed = true; // For UI update
-        } else if (pClass === 'rogue') {
-            // Start of turn +1 to all dice
-            console.log("Rogue Skill: +1 to All");
-            if (this.state.phase !== 'energy') {
-                console.log("Can only use during Energy Phase");
-                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
-                return;
-            }
-            if (this.state.toastManager) this.state.toastManager.show("【影忍】暗影强化！", 'special');
-
-            // Flash Animation (Darker)
-            if (this.state.animationManager) {
-                this.state.animationManager.add('flash', GameConfig.DESIGN_WIDTH / 2, GameConfig.DESIGN_HEIGHT / 2, {
-                    color: '#8e44ad',
-                    radius: 300,
-                    duration: 500
-                });
-            }
-
-            this.state.energyDice.forEach(d => {
-                if (d.value < 6) d.value++;
-            });
-            // Recompute allocations just in case (though not assigned yet usually)
-            this.recomputeAllocations();
-            this.state.levelSkillUsed = true;
-            this.state.turn.skillUsed = true;
-        }
+        // Delegate to ClassSystem
+        return this.classSystem.useActiveSkill(
+            () => this.rollEnergyDice(),
+            () => this.recomputeAllocations()
+        );
     }
 
     getReachableTiles() {
@@ -809,5 +691,14 @@ export class TurnSystem {
             }
         }
         return reachable;
+    }
+
+    /**
+     * 更新怪物意图（占位符）
+     * 解决 main.js 中调用导致的崩溃问题
+     */
+    updateMonsterIntents() {
+        // 后续可在此实现怪物下回合动向的预告逻辑
+        // console.log("Updating monster intents...");
     }
 }

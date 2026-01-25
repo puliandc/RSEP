@@ -233,25 +233,7 @@ export class Renderer {
             this.ctx.fillStyle = hpPercent > 0.5 ? '#27ae60' : (hpPercent > 0.25 ? '#f39c12' : '#e74c3c');
             this.ctx.fillRect(barX, barY, barW * hpPercent, barH);
 
-            // Intent Indicator
-            if (m.intent) {
-                const ix = cx + r;
-                const iy = cy - r;
-                const topY = cy - r - 20;
 
-                this.ctx.textAlign = 'center';
-                this.ctx.textBaseline = 'bottom';
-
-                if (m.intent.type === 'attack') {
-                    this.ctx.font = 'bold 20px Arial';
-                    this.ctx.fillStyle = GameConfig.COLORS.DANGER;
-                    this.ctx.fillText('⚔️ ' + m.intent.value, cx, topY);
-                } else if (m.intent.type === 'move') {
-                    this.ctx.font = 'bold 20px Arial';
-                    this.ctx.fillStyle = '#f1c40f';
-                    this.ctx.fillText('👣', cx, topY);
-                }
-            }
 
             // --- Monster Attribute Badges (ATK / DEF) ---
             this.ctx.save();

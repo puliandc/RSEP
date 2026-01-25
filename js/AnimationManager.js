@@ -68,10 +68,39 @@ export class AnimationManager {
                 this.renderFlash(ctx, anim, progress);
             } else if (anim.type === 'burst') {
                 this.renderBurst(ctx, anim, progress);
+            } else if (anim.type === 'slash') {
+                this.renderSlash(ctx, anim, progress);
             }
 
             ctx.restore();
         }
+    }
+
+    renderSlash(ctx, anim, progress) {
+        const x = anim.x;
+        const y = anim.y;
+        const size = anim.size || 40;
+        const alpha = 1 - Math.pow(progress, 2);
+
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+
+        // Draw a curved "slash" arc
+        ctx.beginPath();
+        const startAngle = anim.angle || 0;
+        const endAngle = startAngle + Math.PI * 0.8;
+
+        ctx.arc(x, y, size * (1 + progress * 0.2), startAngle, endAngle);
+        ctx.stroke();
+
+        // Glow
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.4)';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(x, y, size * (1 + progress * 0.2), startAngle, endAngle);
+        ctx.stroke();
     }
 
     renderText(ctx, anim, progress) {
