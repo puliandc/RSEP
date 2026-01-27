@@ -1,8 +1,16 @@
 import { GameConfig } from './GameConfig.js';
 
 export class AnimationManager {
-    constructor() {
+    constructor(eventBus = null) {
         this.animations = [];
+        this.eventBus = eventBus;
+
+        if (this.eventBus) {
+            this.eventBus.on('FX_ADD', (data) => {
+                const { type, x, y, ...rest } = data;
+                this.add(type, x, y, rest);
+            });
+        }
     }
 
     add(type, x, y, data = {}) {

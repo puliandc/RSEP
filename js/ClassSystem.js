@@ -32,8 +32,9 @@ export const ClassData = {
 };
 
 export class ClassSystem {
-    constructor(gameState) {
+    constructor(gameState, eventBus = null) {
         this.state = gameState;
+        this.eventBus = eventBus;
     }
 
     /**
@@ -43,8 +44,8 @@ export class ClassSystem {
     onRollDice(dice) {
         if (this.state.player.class === 'barbarian' && this.state.player.hp === 1) {
             console.log("【赤鬼】绝境爆发！重投所有骰子");
-            if (this.state.toastManager) {
-                this.state.toastManager.show("【赤鬼】绝境爆发！", 'special');
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: "【赤鬼】绝境爆发！", type: 'special' });
             }
             return dice.map(d => ({ ...d, value: Math.floor(Math.random() * 6) + 1 }));
         }
@@ -84,8 +85,8 @@ export class ClassSystem {
                 const val = Math.min(6, maxRem);
                 this.state.savedDie = { id: 'saved', value: val, assignedTo: null };
                 console.log("【苦行僧】保留骰子:", val);
-                if (this.state.toastManager) {
-                    this.state.toastManager.show(`保留了点数为 ${val} 的骰子`, 'info');
+                if (this.eventBus) {
+                    this.eventBus.emit('TOAST_SHOW', { message: `保留了点数为 ${val} 的骰子`, type: 'info' });
                 }
             }
         }
@@ -99,17 +100,17 @@ export class ClassSystem {
         const pClass = this.state.player.class;
 
         if (this.state.levelSkillUsed) {
-            if (this.state.toastManager) this.state.toastManager.show("技能本层已使用！", 'error');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "技能本层已使用！", type: 'error' });
             return false;
         }
 
         if (pClass === 'wizard') {
             if (this.state.phase !== 'energy') {
-                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "仅在投掷阶段可用！", type: 'warning' });
                 return false;
             }
 
-            if (this.state.toastManager) this.state.toastManager.show("【阴阳师】逆转乾坤！", 'special');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "【阴阳师】逆转乾坤！", type: 'special' });
             this.addFlashEffect('#d4af37');
 
             rollCallback(); // Trigger re-roll
@@ -120,11 +121,11 @@ export class ClassSystem {
 
         else if (pClass === 'rogue') {
             if (this.state.phase !== 'energy') {
-                if (this.state.toastManager) this.state.toastManager.show("仅在投掷阶段可用！", 'warning');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "仅在投掷阶段可用！", type: 'warning' });
                 return false;
             }
 
-            if (this.state.toastManager) this.state.toastManager.show("【影忍】暗影强化！", 'special');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "【影忍】暗影强化！", type: 'special' });
             this.addFlashEffect('#8e44ad');
 
             this.state.energyDice.forEach(d => {
@@ -141,9 +142,11 @@ export class ClassSystem {
     }
 
     addFlashEffect(color) {
-        if (this.state.animationManager) {
-            const GameConfig = { DESIGN_WIDTH: 750, DESIGN_HEIGHT: 1334 }; // Fallback or import
-            this.state.animationManager.add('flash', 375, 667, {
+        if (this.eventBus) {
+            this.eventBus.emit('FX_ADD', {
+                type: 'flash',
+                x: 375,
+                y: 667,
                 color: color,
                 radius: 300,
                 duration: 500

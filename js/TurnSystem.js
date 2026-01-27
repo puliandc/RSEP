@@ -2,9 +2,10 @@ import { ClassSystem } from './ClassSystem.js';
 import { GameConfig } from './GameConfig.js';
 
 export class TurnSystem {
-    constructor(gameState) {
+    constructor(gameState, eventBus = null) {
         this.state = gameState;
-        this.classSystem = new ClassSystem(gameState);
+        this.eventBus = eventBus;
+        this.classSystem = new ClassSystem(gameState, eventBus);
     }
 
 
@@ -55,8 +56,8 @@ export class TurnSystem {
             dice.push({ ...this.state.savedDie, isSaved: true });
             this.state.savedDie = null;
 
-            if (this.state.toastManager) {
-                this.state.toastManager.show("【苦行僧】保留骰子生效", 'special');
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: "【苦行僧】保留骰子生效", type: 'special' });
             }
 
             // Roll 2 more
@@ -89,8 +90,8 @@ export class TurnSystem {
         // Rule: Each slot can only have one die
         const existingDie = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
         if (existingDie) {
-            if (this.state.toastManager) {
-                this.state.toastManager.show("每个属性框只能放一颗骰子！", "warning");
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: "每个属性框只能放一颗骰子！", type: "warning" });
             }
             return false;
         }
@@ -105,7 +106,7 @@ export class TurnSystem {
         const newVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
 
         // Trigger Animation
-        if (this.state.animationManager && this.state.ui && this.state.ui.layout) {
+        if (this.eventBus && this.state.ui && this.state.ui.layout) {
             const diff = newVal - prevVal;
             if (diff > 0) {
                 // Find slot rect
@@ -113,7 +114,10 @@ export class TurnSystem {
                 if (rect) {
                     const cx = rect.x + rect.w / 2;
                     const cy = rect.y; // Spawn at top of slot
-                    this.state.animationManager.add('text', cx, cy, {
+                    this.eventBus.emit('FX_ADD', {
+                        type: 'text',
+                        x: cx,
+                        y: cy,
                         text: `+${diff}`,
                         color: '#2ecc71',
                         velocity: { y: -2 }, // Float up
@@ -172,15 +176,15 @@ export class TurnSystem {
         const allAssigned = this.state.energyDice.every(d => d.assignedTo);
 
         if (!allAssigned) {
-            if (this.state.toastManager) {
-                this.state.toastManager.show("请先分配所有骰子！", "warning");
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: "请先分配所有骰子！", type: "warning" });
             }
             return false;
         }
 
         if (!hasFootwork || !hasSubjugation || !hasGoldenBell) {
-            if (this.state.toastManager) {
-                this.state.toastManager.show("每个属性框必须放一颗骰子！", "warning");
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: "每个属性框必须放一颗骰子！", type: "warning" });
             }
             return false;
         }
@@ -289,11 +293,11 @@ export class TurnSystem {
         const p = this.state.player;
         const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
         if (dist > this.state.turn.range) {
-            if (this.state.toastManager) this.state.toastManager.show("敌人不在射程内！", 'warning');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "敌人不在射程内！", type: 'warning' });
             return false;
         }
         if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) {
-            if (this.state.toastManager) this.state.toastManager.show("无法瞄准目标！", 'error');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "无法瞄准目标！", type: 'error' });
             return false;
         }
 
@@ -306,7 +310,7 @@ export class TurnSystem {
 
         if (this.state.turn.subjugationRemaining < cost) {
             console.log("Not enough Attack points");
-            if (this.state.toastManager) this.state.toastManager.show("攻击点数不足！", 'error');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "攻击点数不足！", type: 'error' });
             return false;
         }
 
@@ -316,23 +320,29 @@ export class TurnSystem {
 
         const mName = monster.name || '怪物';
         this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
-        if (this.state.toastManager) this.state.toastManager.show(`击中 ${mName}！`, 'success');
+        if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: `击中 ${mName}！`, type: 'success' });
 
         // Monster Hit Animation
-        if (this.state.animationManager) {
+        if (this.eventBus) {
             const ts = GameConfig.TILE_SIZE;
             const mx = GameConfig.GRID_OFFSET_X + monster.x * ts + ts / 2;
             const my = GameConfig.GRID_OFFSET_Y + monster.y * ts + ts / 2;
-            this.state.animationManager.add('text', mx, my, {
+            this.eventBus.emit('FX_ADD', {
+                type: 'text',
+                x: mx,
+                y: my,
                 text: "-1",
                 color: GameConfig.COLORS.ATTACK,
                 velocity: { y: -2 },
                 duration: 1000
             });
-            this.state.animationManager.add('burst', mx, my, { color: GameConfig.COLORS.ATTACK });
+            this.eventBus.emit('FX_ADD', { type: 'burst', x: mx, y: my, color: GameConfig.COLORS.ATTACK });
 
             // 添加随机角度的剑气特效
-            this.state.animationManager.add('slash', mx, my, {
+            this.eventBus.emit('FX_ADD', {
+                type: 'slash',
+                x: mx,
+                y: my,
                 angle: Math.random() * Math.PI * 2,
                 size: 50,
                 duration: 400
@@ -362,7 +372,7 @@ export class TurnSystem {
             if (monster.visualY === undefined) monster.visualY = monster.y;
         }
 
-        if (this.state.animationManager) {
+        if (this.eventBus) {
             this.monsterMoveQueue = [];
             this.generateMonsterMovePaths();
             this.processNextMonsterMove();
@@ -465,20 +475,31 @@ export class TurnSystem {
         const move = this.monsterMoveQueue.shift();
         const duration = 150;
 
-        this.state.animationManager.add('monster_move_step', 0, 0, {
-            duration: duration,
-            updateCallback: (progress) => {
-                move.monster.visualX = move.fromX + (move.toX - move.fromX) * progress;
-                move.monster.visualY = move.fromY + (move.toY - move.fromY) * progress;
-            },
-            onComplete: () => {
-                move.monster.x = move.toX;
-                move.monster.y = move.toY;
-                move.monster.visualX = move.toX;
-                move.monster.visualY = move.toY;
-                this.processNextMonsterMove();
-            }
-        });
+        if (this.eventBus) {
+            this.eventBus.emit('FX_ADD', {
+                type: 'monster_move_step',
+                x: 0,
+                y: 0,
+                duration: duration,
+                updateCallback: (progress) => {
+                    move.monster.visualX = move.fromX + (move.toX - move.fromX) * progress;
+                    move.monster.visualY = move.fromY + (move.toY - move.fromY) * progress;
+                },
+                onComplete: () => {
+                    move.monster.x = move.toX;
+                    move.monster.y = move.toY;
+                    move.monster.visualX = move.toX;
+                    move.monster.visualY = move.toY;
+                    this.processNextMonsterMove();
+                }
+            });
+        } else {
+            move.monster.x = move.toX;
+            move.monster.y = move.toY;
+            move.monster.visualX = move.toX;
+            move.monster.visualY = move.toY;
+            this.processNextMonsterMove();
+        }
     }
 
     executeMonsterMovement() {
@@ -624,25 +645,28 @@ export class TurnSystem {
                 }
 
                 // Player Hit Animation
-                if (this.state.animationManager) {
+                if (this.eventBus) {
                     const ts = GameConfig.TILE_SIZE;
                     const px = GameConfig.GRID_OFFSET_X + player.x * ts + ts / 2;
                     const py = GameConfig.GRID_OFFSET_Y + player.y * ts + ts / 2;
-                    this.state.animationManager.add('text', px, py, {
+                    this.eventBus.emit('FX_ADD', {
+                        type: 'text',
+                        x: px,
+                        y: py,
                         text: `-${damage}`,
                         color: GameConfig.COLORS.PLAYER_HP,
                         velocity: { y: -2 },
                         duration: 1500
                     });
-                    this.state.animationManager.add('burst', px, py, { color: GameConfig.COLORS.DANGER });
+                    this.eventBus.emit('FX_ADD', { type: 'burst', x: px, y: py, color: GameConfig.COLORS.DANGER });
                 }
 
                 // 显示toast提示
-                if (this.state.toastManager) {
+                if (this.eventBus) {
                     if (damage > 0) {
-                        this.state.toastManager.show(`受到 ${totalAttack} 点攻击，失去 ${damage} 点体力`, 'error');
+                        this.eventBus.emit('TOAST_SHOW', { message: `受到 ${totalAttack} 点攻击，失去 ${damage} 点体力`, type: 'error' });
                     } else {
-                        this.state.toastManager.show(`受到 ${totalAttack} 点攻击，未失去体力`, 'info');
+                        this.eventBus.emit('TOAST_SHOW', { message: `受到 ${totalAttack} 点攻击，未失去体力`, type: 'info' });
                     }
                 }
             }

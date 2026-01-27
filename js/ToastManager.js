@@ -1,10 +1,15 @@
 import { GameConfig } from './GameConfig.js';
 
 export class ToastManager {
-    constructor() {
+    constructor(eventBus = null) {
         this.activeToast = null;
         this.queue = [];
         this.animationStartTime = 0;
+        this.eventBus = eventBus;
+
+        if (this.eventBus) {
+            this.eventBus.on('TOAST_SHOW', (data) => this.show(data.message, data.type));
+        }
 
         this.CONFIG = {
             DURATION: 1500,

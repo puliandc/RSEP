@@ -7,6 +7,8 @@ import { LevelData } from './levels/LevelData.js';
 import { ToastManager } from './ToastManager.js';
 import { AnimationManager } from './AnimationManager.js';
 import { ClassData } from './ClassSystem.js';
+import { EventBus } from './core/EventBus.js';
+import { EventTypes } from './core/EventTypes.js';
 
 export default class Main {
     constructor() {
@@ -55,9 +57,10 @@ export default class Main {
         }
 
         this.gameState = new GameState();
-        this.gameState.toastManager = new ToastManager(); // Initialize ToastManager
-        this.gameState.animationManager = new AnimationManager(); // Initialize AnimationManager
-        this.turnSystem = new TurnSystem(this.gameState);
+        this.eventBus = new EventBus();
+        this.gameState.toastManager = new ToastManager(this.eventBus); // Initialize ToastManager
+        this.gameState.animationManager = new AnimationManager(this.eventBus); // Initialize AnimationManager
+        this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
         this.inputManager = new InputManager(this.canvas, this);
@@ -411,7 +414,7 @@ export default class Main {
             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
 
             if (this._debugClickCount >= 5) {
-                if (this.gameState.toastManager) this.gameState.toastManager.show("【Debug】跳过关卡", 'special');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "【Debug】跳过关卡", type: 'special' });
                 this._debugClickCount = 0;
                 this.gameState.monsters.forEach(m => { m.hp = 0; });
                 this.gameState.phase = 'between_levels';
@@ -512,20 +515,20 @@ export default class Main {
         if (choice === 'heal') {
             console.log("选择恢复生命值");
             this.gameState.player.hp = this.gameState.player.maxHp;
-            this.gameState.toastManager.show("生命值已完全恢复", 'success');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "生命值已完全恢复", type: 'success' });
         } else if (choice.startsWith('upg_')) {
             if (choice === 'upg_speed') {
                 this.gameState.player.baseSpeed += 1;
-                this.gameState.toastManager.show("移动速度 +1", 'success');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "移动速度 +1", type: 'success' });
             } else if (choice === 'upg_attack') {
                 this.gameState.player.baseAttack += 1;
-                this.gameState.toastManager.show("攻击力 +1", 'success');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "攻击力 +1", type: 'success' });
             } else if (choice === 'upg_defense') {
                 this.gameState.player.baseDefense += 1;
-                this.gameState.toastManager.show("防御力 +1", 'success');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "防御力 +1", type: 'success' });
             } else if (choice === 'upg_range') {
                 this.gameState.player.baseRange += 1;
-                this.gameState.toastManager.show("射程 +1", 'success');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "射程 +1", type: 'success' });
             }
             this.gameState.ui.upgradeMode = false;
         } else {
@@ -666,13 +669,13 @@ export default class Main {
         if (!isFinite(cost)) return false;
 
         if (this.turnSystem.isBlocked(gx, gy)) {
-            this.gameState.toastManager.show("无法移动！", 'error');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "无法移动！", type: 'error' });
             return false;
         }
 
         const ok = this.turnSystem.spendFootwork(cost);
         if (!ok) {
-            this.gameState.toastManager.show("移动力不足！", 'warning');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "移动力不足！", type: 'warning' });
             return false;
         }
 
@@ -686,14 +689,14 @@ export default class Main {
 
         if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
             if (this.gameState.monsters.some(m => m.hp > 0)) {
-                this.gameState.toastManager.show("请先击败所有怪物！", 'warning');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "请先击败所有怪物！", type: 'warning' });
                 console.log("Must kill all monsters first!");
                 return true;
             }
 
             console.log("玩家到达出口，当前关卡:", this.gameState.levelIndex);
             if (this.gameState.levelIndex >= 12) {
-                this.gameState.toastManager.show("胜利！", 'success');
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "胜利！", type: 'success' });
                 this.gameState.phase = 'victory';
                 console.log("GAME VICTORY!");
                 // Show victory screen?

@@ -937,7 +937,7 @@ export class Renderer {
         this.ctx.font = 'bold 60px "Songti SC", serif';
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText("画中诡事录", GameConfig.DESIGN_WIDTH / 2, layoutMap.title.y + 30);
+        this.ctx.fillText("方寸江湖", GameConfig.DESIGN_WIDTH / 2, layoutMap.title.y + 30);
 
         // 2. Showcase Area
         const showRect = layoutMap.showcase;
