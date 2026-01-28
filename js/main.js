@@ -1,7 +1,7 @@
 import { GameState } from './GameState.js';
 import { GameConfig } from './GameConfig.js';
 import { TurnSystem } from './TurnSystem.js';
-import { Renderer } from './Renderer.js';
+import { Renderer } from './render/Renderer.js';
 import { InputManager } from './InputManager.js';
 import { LevelData } from './levels/LevelData.js';
 import { ToastManager } from './ToastManager.js';
@@ -9,6 +9,12 @@ import { AnimationManager } from './AnimationManager.js';
 import { ClassData } from './ClassSystem.js';
 import { EventBus } from './core/EventBus.js';
 import { EventTypes } from './core/EventTypes.js';
+import Component from './render/Component.js';
+import DieComponent from './render/ui/DieComponent.js';
+import ButtonComponent from './render/ui/ButtonComponent.js';
+import SlotComponent from './render/ui/SlotComponent.js';
+import PanelComponent from './render/ui/PanelComponent.js';
+import HeaderPanel from './render/ui/HeaderPanel.js';
 
 export default class Main {
     constructor() {
@@ -76,6 +82,8 @@ export default class Main {
             offsetY: 0
         };
 
+        this.uiComponents = {};
+
         this._boundLoop = this.loop.bind(this);
         this._requestAnimationFrame = this.resolveRequestAnimationFrame();
 
@@ -98,6 +106,8 @@ export default class Main {
             this.renderer.fadeAlpha = 0;
             this.renderer.gridDirty = true; // Invalidate static cache
         }
+
+        this.updateUiLayout();
 
         console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
     }
@@ -220,6 +230,8 @@ export default class Main {
         const ui = GameConfig.UI;
         const margin = ui.MARGIN;
 
+        this.updateButtonStates();
+
         const headerX = margin;
         const headerY = ui.HEADER_Y;
         const headerW = width - margin * 2;
@@ -321,6 +333,251 @@ export default class Main {
             skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnWidth, h: skillBtnHeight },
             classSelection: classRects
         };
+
+        this.initializeUiComponents();
+    }
+
+    initializeUiComponents() {
+        const layout = this.gameState.ui.layout;
+
+        this.uiComponents.headerPanel = new HeaderPanel(
+            layout.header,
+            {
+                levelIndex: this.gameState.levelIndex,
+                playerHp: this.gameState.player.hp,
+                maxHp: this.gameState.player.maxHp,
+                phase: this.gameState.phase
+            }
+        );
+
+        const slotTypes = ['footwork', 'subjugation', 'goldenBell'];
+        slotTypes.forEach(key => {
+            const rect = layout.slots[key];
+            if (rect) {
+                let current, max;
+                if (this.gameState.phase === 'adventurer') {
+                    if (key === 'footwork') {
+                        current = this.gameState.turn.footworkRemaining;
+                        max = this.gameState.turn.footworkTotal;
+                    } else if (key === 'subjugation') {
+                        current = this.gameState.turn.subjugationRemaining;
+                        max = this.gameState.turn.subjugationTotal;
+                    } else if (key === 'goldenBell') {
+                        current = this.gameState.turn.goldenBellTotal;
+                        max = this.gameState.turn.goldenBellTotal;
+                    }
+                } else {
+                    if (key === 'footwork') {
+                        current = this.gameState.turn.footworkTotal;
+                    } else if (key === 'subjugation') {
+                        current = this.gameState.turn.subjugationTotal;
+                    } else if (key === 'goldenBell') {
+                        current = this.gameState.turn.goldenBellTotal;
+                    }
+                }
+
+                let assignedCount = 0;
+                this.gameState.energyDice.forEach(die => {
+                    if (die.assignedTo === key) assignedCount++;
+                });
+
+                this.uiComponents[key] = new SlotComponent({
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.w,
+                    height: rect.h,
+                    type: key,
+                    current: current,
+                    max: max,
+                    assignedCount: assignedCount,
+                    phase: this.gameState.phase
+                });
+            }
+        });
+
+        const diceKeys = ['d1', 'd2', 'd3'];
+        diceKeys.forEach(key => {
+            const rect = layout.dice[key];
+            if (rect) {
+                const die = this.gameState.energyDice.find(d => d.id === key);
+                this.uiComponents[key] = new DieComponent({
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.w,
+                    height: rect.h
+                }, die ? die.value : 1, false, die ? die.isSaved : false);
+            }
+        });
+
+        const button = layout.primaryButton;
+        this.uiComponents.primaryButton = new ButtonComponent({
+            x: button.x,
+            y: button.y,
+            width: button.w,
+            height: button.h,
+            label: GameConfig.TEXT.BEGIN,
+            enabled: false,
+            primary: true,
+            onClick: () => {
+                if (this.gameState.phase === 'energy') {
+                    const ok = this.turnSystem.beginAdventurerPhase();
+                    if (!ok) console.log('请先分配三颗道行骰子');
+                } else if (this.gameState.phase === 'adventurer') {
+                    this.endTurn();
+                } else if (this.gameState.phase === 'between_levels') {
+                    console.log('between_levels阶段请点击具体的选择按钮');
+                }
+            }
+        });
+
+        this.uiComponents.betweenLevelPanel = new PanelComponent(
+            layout.betweenLevels.panel.x,
+            layout.betweenLevels.panel.y,
+            layout.betweenLevels.panel.w,
+            layout.betweenLevels.panel.h,
+            GameConfig.TEXT.BETWEEN_LEVEL_TITLE
+        );
+
+        const skillButton = layout.skillButton;
+        if (skillButton) {
+            this.uiComponents.skillButton = new ButtonComponent({
+                x: skillButton.x,
+                y: skillButton.y,
+                width: skillButton.w,
+                height: skillButton.h,
+                label: '使用技能',
+                enabled: true,
+                primary: false,
+                onClick: () => {
+                    if (this.gameState.phase === 'energy' || this.gameState.phase === 'adventurer') {
+                        this.turnSystem.useActiveSkill();
+                    }
+                }
+            });
+        }
+
+        const classSelection = layout.classSelection;
+        if (classSelection) {
+            const confirmBtn = classSelection.confirmBtn;
+            this.uiComponents.confirmBtn = new ButtonComponent({
+                x: confirmBtn.x,
+                y: confirmBtn.y,
+                width: confirmBtn.w,
+                height: confirmBtn.h,
+                label: '确认选择',
+                enabled: true,
+                primary: true,
+                onClick: () => {
+                    console.log('[Class Selection] Confirm button clicked');
+                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                    const currentIdx = this.gameState.ui.classSelectionIndex;
+                    if (currentIdx >= 0 && currentIdx < classes.length) {
+                        this.verifyAndSelectClass(classes[currentIdx]);
+                    }
+                }
+            });
+
+            for (const [id, rect] of Object.entries(classSelection.icons)) {
+                this.uiComponents[`classIcon_${id}`] = new PanelComponent(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h
+                );
+            }
+
+            this.uiComponents.showcasePanel = new PanelComponent(
+                classSelection.showcase.x,
+                classSelection.showcase.y,
+                classSelection.showcase.w,
+                classSelection.showcase.h
+            );
+        }
+
+        const betweenLevels = layout.betweenLevels;
+        if (betweenLevels) {
+            this.uiComponents.healButton = new ButtonComponent({
+                x: betweenLevels.heal.x,
+                y: betweenLevels.heal.y,
+                width: betweenLevels.heal.w,
+                height: betweenLevels.heal.h,
+                label: GameConfig.TEXT.HEAL,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('heal')
+            });
+
+            this.uiComponents.growthButton = new ButtonComponent({
+                x: betweenLevels.growth.x,
+                y: betweenLevels.growth.y,
+                width: betweenLevels.growth.w,
+                height: betweenLevels.growth.h,
+                label: GameConfig.TEXT.UPGRADE,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('growth')
+            });
+
+            const opts = betweenLevels.upgradeOptions;
+            this.uiComponents.speedButton = new ButtonComponent({
+                x: opts.speed.x,
+                y: opts.speed.y,
+                width: opts.speed.w,
+                height: opts.speed.h,
+                label: GameConfig.TEXT.UPG_SPEED,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('upg_speed')
+            });
+
+            this.uiComponents.attackButton = new ButtonComponent({
+                x: opts.attack.x,
+                y: opts.attack.y,
+                width: opts.attack.w,
+                height: opts.attack.h,
+                label: GameConfig.TEXT.UPG_ATK,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('upg_attack')
+            });
+
+            this.uiComponents.defenseButton = new ButtonComponent({
+                x: opts.defense.x,
+                y: opts.defense.y,
+                width: opts.defense.w,
+                height: opts.defense.h,
+                label: GameConfig.TEXT.UPG_DEF,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('upg_defense')
+            });
+
+            this.uiComponents.rangeButton = new ButtonComponent({
+                x: opts.range.x,
+                y: opts.range.y,
+                width: opts.range.w,
+                height: opts.range.h,
+                label: GameConfig.TEXT.UPG_RNG,
+                enabled: true,
+                primary: false,
+                onClick: () => this.applyBetweenLevelChoice('upg_range')
+            });
+        }
+    }
+
+    updateButtonStates() {
+        if (!this.uiComponents.primaryButton) return;
+
+        const canBegin = this.gameState.phase === 'energy' && this.gameState.energyDice.every(d => d.assignedTo);
+        const canEnd = this.gameState.phase === 'adventurer';
+        const buttonEnabled = canBegin || canEnd || this.gameState.phase === 'between_levels';
+
+        let buttonText = GameConfig.TEXT.BEGIN;
+        if (this.gameState.phase === 'adventurer') buttonText = GameConfig.TEXT.END_TURN;
+        if (this.gameState.phase === 'between_levels') buttonText = '抉择';
+
+        this.uiComponents.primaryButton.setLabel(buttonText);
+        this.uiComponents.primaryButton.setEnabled(buttonEnabled);
     }
 
     hitTestRect(x, y, rect) {
@@ -345,22 +602,47 @@ export default class Main {
         }
 
         if (this.gameState.phase === 'between_levels') {
-            const choice = this.hitTestBetweenLevelChoice(x, y);
-            if (choice) {
-                this.applyBetweenLevelChoice(choice);
-                return true;
+            const isUpgradeMode = this.gameState.ui.upgradeMode;
+
+            if (!isUpgradeMode) {
+                if (this.uiComponents.healButton && this.uiComponents.healButton.contains(x, y)) {
+                    this.uiComponents.healButton.handlePointerDown(x, y);
+                    return true;
+                }
+                if (this.uiComponents.growthButton && this.uiComponents.growthButton.contains(x, y)) {
+                    this.uiComponents.growthButton.handlePointerDown(x, y);
+                    return true;
+                }
+            } else {
+                if (this.uiComponents.speedButton && this.uiComponents.speedButton.contains(x, y)) {
+                    this.uiComponents.speedButton.handlePointerDown(x, y);
+                    return true;
+                }
+                if (this.uiComponents.attackButton && this.uiComponents.attackButton.contains(x, y)) {
+                    this.uiComponents.attackButton.handlePointerDown(x, y);
+                    return true;
+                }
+                if (this.uiComponents.defenseButton && this.uiComponents.defenseButton.contains(x, y)) {
+                    this.uiComponents.defenseButton.handlePointerDown(x, y);
+                    return true;
+                }
+                if (this.uiComponents.rangeButton && this.uiComponents.rangeButton.contains(x, y)) {
+                    console.log('[DEBUG] 射程按钮被点击 - contains检查通过, 坐标:', x, y);
+                    this.uiComponents.rangeButton.handlePointerDown(x, y);
+                    return true;
+                }
             }
         }
 
         if (this.gameState.phase === 'energy') {
             for (const die of this.gameState.energyDice) {
-                const rect = layout.dice[die.id];
-                if (rect && this.hitTestRect(x, y, rect)) {
+                const dieComp = this.uiComponents[die.id];
+                if (dieComp && dieComp.contains(x, y)) {
                     this.gameState.ui.draggingDiceId = die.id;
                     this.gameState.ui.dragX = x;
                     this.gameState.ui.dragY = y;
-                    this.gameState.ui.dragOffsetX = x - rect.x;
-                    this.gameState.ui.dragOffsetY = y - rect.y;
+                    this.gameState.ui.dragOffsetX = x - dieComp.x;
+                    this.gameState.ui.dragOffsetY = y - dieComp.y;
                     return true;
                 }
             }
@@ -369,12 +651,12 @@ export default class Main {
         if (this.gameState.phase === 'class_selection') {
             const classLayout = layout.classSelection;
             if (classLayout) {
-                const confirmBtn = classLayout.confirmBtn;
+                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
 
                 // 1. Check Icons
                 for (const [id, rect] of Object.entries(classLayout.icons)) {
-                    if (this.hitTestRect(x, y, rect)) {
-                        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                    const iconComp = this.uiComponents[`classIcon_${id}`];
+                    if (iconComp && iconComp.contains(x, y)) {
                         const idx = classes.indexOf(id);
                         if (idx !== -1) {
                             this.gameState.ui.classSelectionIndex = idx;
@@ -385,20 +667,13 @@ export default class Main {
                 }
 
                 // 2. Check Confirm Button
-                if (confirmBtn && this.hitTestRect(x, y, confirmBtn)) {
-                    console.log('[Class Selection] Confirm button clicked at', x, y);
-                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
-                    const currentIdx = this.gameState.ui.classSelectionIndex;
-                    console.log('[Class Selection] Current index:', currentIdx);
-                    if (currentIdx >= 0 && currentIdx < classes.length) {
-                        console.log('[Class Selection] Calling verifyAndSelectClass with:', classes[currentIdx]);
-                        this.verifyAndSelectClass(classes[currentIdx]);
-                    }
+                if (this.uiComponents.confirmBtn && this.uiComponents.confirmBtn.contains(x, y)) {
+                    this.uiComponents.confirmBtn.handlePointerDown(x, y);
                     return true;
                 }
 
                 // 3. Initiate Slide (Touch Start) on Showcase area
-                if (classLayout.showcase && this.hitTestRect(x, y, classLayout.showcase)) {
+                if (this.uiComponents.showcasePanel && this.uiComponents.showcasePanel.contains(x, y)) {
                     this.gameState.ui.isSliding = true;
                     this.gameState.ui.slideStartX = x;
                     return true;
@@ -408,7 +683,7 @@ export default class Main {
             return false;
         }
 
-        if (layout.header && this.hitTestRect(x, y, layout.header)) {
+        if (this.uiComponents.headerPanel && this.uiComponents.headerPanel.contains(x, y)) {
             this._debugClickCount = (this._debugClickCount || 0) + 1;
             if (this._debugTimer) clearTimeout(this._debugTimer);
             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
@@ -422,40 +697,15 @@ export default class Main {
             return true;
         }
 
-        if (layout.primaryButton && this.hitTestRect(x, y, layout.primaryButton)) {
-            if (this.gameState.phase === 'energy') {
-                const ok = this.turnSystem.beginAdventurerPhase();
-                if (!ok) console.log('请先分配三颗道行骰子');
-                return true;
-            }
-
-            if (this.gameState.phase === 'adventurer') {
-                this.endTurn();
-                return true;
-            }
-
-            if (this.gameState.phase === 'between_levels') {
-                console.log('between_levels阶段请点击具体的选择按钮');
-                return true;
-            }
-
+        if (this.uiComponents.primaryButton && this.uiComponents.primaryButton.contains(x, y)) {
+            this.uiComponents.primaryButton.handlePointerDown(x, y);
             return true;
         }
 
-        if (this.gameState.phase === 'between_levels') {
-            const choice = this.hitTestBetweenLevelChoice(x, y);
-            if (choice) {
-                this.applyBetweenLevelChoice(choice);
-                return true;
-            }
-        }
-
         // Skill Button Click
-        if (layout.skillButton && this.hitTestRect(x, y, layout.skillButton)) {
-            if (this.gameState.phase === 'energy' || this.gameState.phase === 'adventurer') {
-                this.turnSystem.useActiveSkill();
-                return true;
-            }
+        if (this.uiComponents.skillButton && this.uiComponents.skillButton.contains(x, y)) {
+            this.uiComponents.skillButton.handlePointerDown(x, y);
+            return true;
         }
 
         return false;
@@ -477,7 +727,10 @@ export default class Main {
             if (this.hitTestRect(x, y, opts.speed)) return 'upg_speed';
             if (this.hitTestRect(x, y, opts.attack)) return 'upg_attack';
             if (this.hitTestRect(x, y, opts.defense)) return 'upg_defense';
-            if (this.hitTestRect(x, y, opts.range)) return 'upg_range';
+            if (this.hitTestRect(x, y, opts.range)) {
+                console.log('[DEBUG] hitTestRect检测到射程升级 - 坐标:', x, y, '区域:', opts.range);
+                return 'upg_range';
+            }
             return null;
         } else {
             const heal = layout.betweenLevels.heal;
@@ -527,6 +780,7 @@ export default class Main {
                 this.gameState.player.baseDefense += 1;
                 if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "防御力 +1", type: 'success' });
             } else if (choice === 'upg_range') {
+                console.log('[DEBUG] 应用射程升级 - 当前baseRange:', this.gameState.player.baseRange);
                 this.gameState.player.baseRange += 1;
                 if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "射程 +1", type: 'success' });
             }
@@ -616,14 +870,15 @@ export default class Main {
         const dieId = this.gameState.ui.draggingDiceId;
         if (!dieId) return false;
 
-        const layout = this.gameState.ui.layout;
         let assigned = false;
 
-        for (const key of Object.keys(layout.slots)) {
-            const rect = layout.slots[key];
-            if (rect && this.hitTestRect(x, y, rect)) {
-                assigned = this.turnSystem.assignDieToSlot(dieId, key);
-                break;
+        for (const key of Object.keys(this.uiComponents)) {
+            if (key === 'footwork' || key === 'subjugation' || key === 'goldenBell') {
+                const slotComp = this.uiComponents[key];
+                if (slotComp && slotComp.contains(x, y)) {
+                    assigned = this.turnSystem.assignDieToSlot(dieId, key);
+                    break;
+                }
             }
         }
 
@@ -636,6 +891,9 @@ export default class Main {
         this.gameState.ui.dragY = 0;
         this.gameState.ui.dragOffsetX = 0;
         this.gameState.ui.dragOffsetY = 0;
+
+        this.updateButtonStates();
+
         return true;
     }
 
