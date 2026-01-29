@@ -1,55 +1,55 @@
 export const ClassData = {
     swordMaster: {
         name: '御剑师',
-        desc: '剑气纵横三万里',
+        desc: '每层地牢一次，你可以将上一回合未使用的一颗能量骰子保留在原位（不移除）',
         id: 'swordMaster',
         stats: { speed: 1, attack: 1, defense: 1, range: 2 },
         skills: [
             {
                 name: '御剑术',
                 type: 'passive',
-                description: '每层地牢一次，保留上一回合未使用的一颗能量骰子'
+                description: '每层地牢一次，你可以将上一回合未使用的一颗能量骰子保留在原位（不移除）'
             }
         ]
     },
     xingtianWarrior: {
         name: '刑天武者',
-        desc: '刑天舞干戚，猛志固常在',
+        desc: '当生命值为1时，每回合一次可重掷所有骰子',
         id: 'xingtianWarrior',
         stats: { speed: 1, attack: 1, defense: 1, range: 2 },
         skills: [
             {
                 name: '干戚之舞',
                 type: 'active',
-                description: '每回合一次：当生命值为1时，可选择重掷所有骰子',
+                description: '当生命值为1时，每回合一次可重掷所有骰子',
                 cooldown: 'per_turn'
             }
         ]
     },
     maoshanDaoist: {
         name: '茅山道士',
-        desc: '符箓驱邪，道法自然',
+        desc: '每层地牢一次，可将一颗骰子分配给“射程”（而非通常的“速度”）',
         id: 'maoshanDaoist',
         stats: { speed: 1, attack: 1, defense: 1, range: 2 },
         skills: [
             {
                 name: '符箓',
                 type: 'active',
-                description: '每层地牢一次：可将一颗骰子分配给"射程"，而非通常的"速度"',
+                description: '每层地牢一次，可将一颗骰子分配给“射程”（而非通常的“速度”）',
                 cooldown: 'per_level'
             }
         ]
     },
     geomancer: {
         name: '堪舆家',
-        desc: '每层地牢一次，你可以重掷所有的能量骰子',
+        desc: '每层地牢一次，可重掷所有骰子',
         id: 'geomancer',
         stats: { speed: 1, attack: 1, defense: 1, range: 2 },
         skills: [
             {
                 name: '风水术',
                 type: 'active',
-                description: '每层一次：重掷所有骰子',
+                description: '每层地牢一次，可重掷所有骰子',
                 cooldown: 'per_level'
             }
         ]
@@ -162,4 +162,3 @@ export class ClassSystem {
         }
     }
 }
-

@@ -18,6 +18,9 @@ import SlotComponent from './render/ui/SlotComponent.js';
 import PanelComponent from './render/ui/PanelComponent.js';
 import HeaderPanel from './render/ui/HeaderPanel.js';
 
+const TILE_SUBPACKAGE_NAME = 'tiles';
+const TILE_MANIFEST_PATH = 'assets/tiles/dungeon_tiles/tile-manifest.json';
+
 export default class Main {
     constructor() {
         /**
@@ -71,6 +74,7 @@ export default class Main {
         this.imageLoader = new ImageLoader(this.eventBus);
         this.gameState.imageLoader = this.imageLoader; // Expose ImageLoader to GameState for Renderer
         this.spriteAnimationManager = new SpriteAnimationManager(this.eventBus);
+        this.gameState.spriteAnimationManager = this.spriteAnimationManager;
         this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
@@ -94,6 +98,7 @@ export default class Main {
 
         this.loadLevel(LevelData[0]);
         this.loadSprites();
+        this.loadTiles();
         this.start();
     }
 
@@ -101,12 +106,6 @@ export default class Main {
         this.gameState.levelIndex = levelData.id;
         this.gameState.grid = levelData.gridSize;
         this.gameState.walls = [...levelData.walls];
-        this.gameState.monsters = levelData.monsters.map(m => ({ ...m, maxHp: m.hp }));
-        this.gameState.player.x = levelData.playerStart.x;
-        this.gameState.player.y = levelData.playerStart.y;
-        this.gameState.exit = levelData.exitPosition;
-        this.gameState.levelSkillUsed = false;
-
         const monsterSpriteMap = {
             giantScorpion: 'giant-scorpion',
             flyingHead: 'flying-head',
@@ -114,10 +113,20 @@ export default class Main {
             dragon: 'dragon'
         };
 
+        this.gameState.monsters = levelData.monsters.map(m => ({
+            ...m,
+            maxHp: m.hp,
+            spriteId: monsterSpriteMap[m.type] || null
+        }));
+        this.gameState.player.x = levelData.playerStart.x;
+        this.gameState.player.y = levelData.playerStart.y;
+        this.gameState.exit = levelData.exitPosition;
+        this.gameState.levelSkillUsed = false;
+
         this.gameState.monsters.forEach(monster => {
-            const spriteId = monsterSpriteMap[monster.type];
-            if (spriteId) {
-                this.spriteAnimationManager.playAnimation(monster.id, spriteId + '-idle', { loop: true });
+            const spriteId = monster.spriteId;
+            if (spriteId && this.spriteAnimationManager && this.spriteAnimationManager.spriteCache.has(spriteId)) {
+                this.spriteAnimationManager.playAnimation(monster.id, spriteId, 'idle', { loop: true });
             }
         });
 
@@ -211,6 +220,10 @@ export default class Main {
                     manifest = await response.json();
                 }
 
+                const basePath = path.lastIndexOf('/') >= 0 ? path.slice(0, path.lastIndexOf('/')) : '';
+                if (manifest && typeof manifest === 'object') {
+                    manifest.basePath = basePath;
+                }
                 await this.spriteAnimationManager.loadSpriteManifest(manifest);
                 console.log(`Loaded sprite manifest: ${path}`);
             } catch (error) {
@@ -230,10 +243,81 @@ export default class Main {
 
         console.log('All sprite manifests loaded');
 
+        // Ensure current entities start idle animations after sprites are ready
+        this.gameState.monsters.forEach(monster => {
+            const spriteId = monsterSpriteMap[monster.type];
+            if (spriteId) {
+                this.spriteAnimationManager.playAnimation(monster.id, spriteId, 'idle', { loop: true });
+            }
+        });
+
         if (this.gameState.player.class) {
-            const spriteId = classSpriteMap[this.gameState.player.class];
-            this.spriteAnimationManager.playAnimation('player', spriteId + '-idle', { loop: true });
-            console.log(`Started idle animation for player: ${spriteId}-idle`);
+            const spriteId = this.gameState.player.spriteId || classSpriteMap[this.gameState.player.class];
+            if (spriteId) {
+                this.spriteAnimationManager.playAnimation('player', spriteId, 'idle', { loop: true });
+                console.log(`Started idle animation for player: ${spriteId}`);
+            }
+        }
+    }
+
+    async loadTiles() {
+        const manifestPath = TILE_MANIFEST_PATH;
+        let manifest;
+
+        try {
+            if (this.isWeChatGame && typeof wx !== 'undefined' && typeof wx.loadSubpackage === 'function') {
+                await new Promise((resolve, reject) => {
+                    wx.loadSubpackage({
+                        name: TILE_SUBPACKAGE_NAME,
+                        success: resolve,
+                        fail: reject
+                    });
+                });
+            }
+
+            if (this.isWeChatGame) {
+                manifest = await new Promise((resolve, reject) => {
+                    const fs = wx.getFileSystemManager();
+                    fs.readFile({
+                        filePath: manifestPath,
+                        encoding: 'utf8',
+                        success: (res) => {
+                            try {
+                                const data = JSON.parse(res.data);
+                                resolve(data);
+                            } catch (e) {
+                                reject(new Error(`Failed to parse JSON for ${manifestPath}: ${e.message}`));
+                            }
+                        },
+                        fail: (err) => {
+                            reject(new Error(`Failed to read file ${manifestPath}: ${err.errMsg}`));
+                        }
+                    });
+                });
+            } else {
+                const response = await fetch(manifestPath);
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch ${manifestPath}: ${response.status}`);
+                }
+                manifest = await response.json();
+            }
+
+            if (!manifest || !Array.isArray(manifest.tiles)) {
+                console.warn('[Main] Tile manifest missing or invalid, tiles will fallback to grid only');
+                return;
+            }
+
+            if (!manifest.basePath) {
+                manifest.basePath = manifestPath.slice(0, manifestPath.lastIndexOf('/'));
+            }
+
+            await this.imageLoader.preloadTiles(manifest);
+
+            if (this.renderer) {
+                this.renderer.gridDirty = true;
+            }
+        } catch (error) {
+            console.warn('[Main] Failed to load tiles:', error);
         }
     }
 
@@ -956,6 +1040,19 @@ export default class Main {
         this.gameState.player.baseRange = classData.stats.range;
 
         console.log("Applied class stats:", classData.stats);
+
+        const classSpriteMap = {
+            swordMaster: 'sword-master',
+            xingtianWarrior: 'xingtian-warrior',
+            maoshanDaoist: 'maoshan-daoist',
+            geomancer: 'geomancer'
+        };
+
+        const spriteId = classSpriteMap[classId];
+        this.gameState.player.spriteId = spriteId || null;
+        if (spriteId && this.spriteAnimationManager && this.spriteAnimationManager.spriteCache.has(spriteId)) {
+            this.spriteAnimationManager.playAnimation('player', spriteId, 'idle', { loop: true });
+        }
 
         // Start the game
         this.turnSystem.startTurn();

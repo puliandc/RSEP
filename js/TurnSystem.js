@@ -318,6 +318,13 @@ export class TurnSystem {
         this.spendSubjugation(cost);
         monster.hp = Math.max(0, monster.hp - 1);
 
+        if (this.state.spriteAnimationManager && this.state.player.spriteId) {
+            this.state.spriteAnimationManager.playAnimation('player', this.state.player.spriteId, 'attack');
+        }
+        if (this.state.spriteAnimationManager && monster.spriteId) {
+            this.state.spriteAnimationManager.playAnimation(monster.id, monster.spriteId, 'hit');
+        }
+
         const mName = monster.name || '怪物';
         this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
         if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: `击中 ${mName}！`, type: 'success' });
@@ -619,6 +626,7 @@ export class TurnSystem {
         // ... existing code ...
         const player = this.state.player;
         let totalAttack = 0;
+        const attackingMonsters = [];
 
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
@@ -628,12 +636,24 @@ export class TurnSystem {
             if (!this.hasLineOfSight(monster.x, monster.y, player.x, player.y)) continue;
 
             totalAttack += monster.attack;
+            attackingMonsters.push(monster);
         }
 
         if (totalAttack > 0) {
             const def = Math.max(1, this.state.turn.goldenBellTotal);
             const damage = Math.floor(totalAttack / def);
             console.log(`Monster Attack! Total: ${totalAttack}, Def: ${def}, Dmg: ${damage}`);
+
+            if (this.state.spriteAnimationManager) {
+                for (const monster of attackingMonsters) {
+                    if (monster.spriteId) {
+                        this.state.spriteAnimationManager.playAnimation(monster.id, monster.spriteId, 'attack');
+                    }
+                }
+                if (player.spriteId) {
+                    this.state.spriteAnimationManager.playAnimation('player', player.spriteId, 'hit');
+                }
+            }
 
             // 无论是否造成伤害，都显示攻击提示
             if (this.state.player.hp > 0) {

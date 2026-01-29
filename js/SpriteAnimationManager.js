@@ -7,6 +7,11 @@ const ANIMATION_SPEEDS = {
     hit: 100
 };
 
+const WHITE_KEY = {
+    minBrightness: 240,
+    maxDelta: 12
+};
+
 /**
  * SpriteAnimationManager
  *
@@ -23,8 +28,123 @@ export class SpriteAnimationManager {
         this.lastUpdateTime = Date.now();
     }
 
+    createOffscreenCanvas(width, height) {
+        let canvas = null;
+
+        if (this.isWeChat) {
+            if (typeof wx.createOffscreenCanvas === 'function') {
+                canvas = wx.createOffscreenCanvas({ type: '2d', width, height });
+            } else if (typeof wx.createCanvas === 'function') {
+                canvas = wx.createCanvas();
+            }
+        } else if (typeof document !== 'undefined') {
+            canvas = document.createElement('canvas');
+        }
+
+        if (!canvas) {
+            return null;
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+
+    shouldRemoveWhiteBackground(src) {
+        if (!src || typeof src !== 'string') return false;
+        const lower = src.toLowerCase();
+        return lower.endsWith('.jpg') || lower.endsWith('.jpeg');
+    }
+
+    removeWhiteBackground(image, src) {
+        if (!this.shouldRemoveWhiteBackground(src)) {
+            return image;
+        }
+
+        const width = image.width || image.naturalWidth || 0;
+        const height = image.height || image.naturalHeight || 0;
+        if (width <= 0 || height <= 0) {
+            return image;
+        }
+
+        const canvas = this.createOffscreenCanvas(width, height);
+        if (!canvas) {
+            return image;
+        }
+
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx || typeof ctx.getImageData !== 'function') {
+            return image;
+        }
+
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(image, 0, 0, width, height);
+
+        let imageData;
+        try {
+            imageData = ctx.getImageData(0, 0, width, height);
+        } catch (error) {
+            return image;
+        }
+
+        const data = imageData.data;
+        for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+
+            if (max >= WHITE_KEY.minBrightness && (max - min) <= WHITE_KEY.maxDelta) {
+                data[i + 3] = 0;
+            }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        return canvas;
+    }
+
     async loadSpriteManifest(spriteManifest) {
-        const sprites = spriteManifest.sprites || {};
+        let sprites = spriteManifest && typeof spriteManifest === 'object'
+            ? spriteManifest.sprites
+            : null;
+
+        // Support simple manifest format: { name, animations: { idle: [..] } }
+        if (!sprites && spriteManifest && spriteManifest.animations && spriteManifest.name) {
+            const basePath = spriteManifest.basePath || '';
+            const buildPath = (filePath) => {
+                if (!filePath) return filePath;
+                if (!basePath) return filePath;
+                return `${basePath}/${filePath}`;
+            };
+
+            const animations = {};
+            for (const [animName, frames] of Object.entries(spriteManifest.animations)) {
+                const normalizedFrames = [];
+                if (Array.isArray(frames)) {
+                    for (const frame of frames) {
+                        if (typeof frame === 'string') {
+                            normalizedFrames.push({ path: buildPath(frame) });
+                        } else if (frame && typeof frame === 'object') {
+                            const framePath = frame.path || frame.src;
+                            if (framePath) {
+                                normalizedFrames.push({ path: buildPath(framePath) });
+                            }
+                        }
+                    }
+                }
+
+                animations[animName] = { frames: normalizedFrames };
+            }
+
+            sprites = {
+                [spriteManifest.name]: {
+                    animations
+                }
+            };
+        }
+
+        sprites = sprites || {};
         const spriteIds = Object.keys(sprites);
         const total = spriteIds.length;
 
@@ -96,7 +216,10 @@ export class SpriteAnimationManager {
         return new Promise((resolve, reject) => {
             const image = this.isWeChat ? wx.createImage() : new Image();
 
-            image.onload = () => resolve(image);
+            image.onload = () => {
+                const processed = this.removeWhiteBackground(image, src);
+                resolve(processed);
+            };
             image.onerror = () => reject(new Error(`Failed to load image: ${src}`));
 
             image.src = src;

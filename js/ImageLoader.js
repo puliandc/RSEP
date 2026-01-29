@@ -44,6 +44,8 @@ export class ImageLoader {
   async preloadTiles(tileManifest) {
     const tiles = tileManifest.tiles;
     const total = tiles.length;
+    const basePathRaw = tileManifest && tileManifest.basePath ? tileManifest.basePath : 'assets/tiles';
+    const basePath = basePathRaw.replace(/\/$/, '');
 
     this.eventBus.emit({
       type: 'TILE_LOADING_STARTED',
@@ -52,7 +54,12 @@ export class ImageLoader {
 
     for (let i = 0; i < total; i++) {
       const tile = tiles[i];
-      const src = `assets/tiles/${tile.file}`;
+      const file = tile.file || '';
+      const hasProtocol = /^[a-z]+:\/\//i.test(file);
+      const isAbsolute = file.startsWith('/');
+      const hasPath = file.includes('/');
+      const shouldPrefix = basePath && !hasProtocol && !isAbsolute && !hasPath && !file.startsWith('assets/');
+      const src = shouldPrefix ? `${basePath}/${file}` : file;
 
       try {
         const image = await this.loadImage(src);

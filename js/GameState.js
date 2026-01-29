@@ -7,6 +7,8 @@ export class GameState {
             maxHp: 6,
             x: 0,
             y: 0,
+            class: null,
+            spriteId: null,
             baseSpeed: 0,
             baseAttack: 0,
             baseDefense: 0,
