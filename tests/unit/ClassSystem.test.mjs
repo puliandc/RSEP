@@ -34,7 +34,7 @@ describe('Class Selection', () => {
 
     describe('ClassData Availability', () => {
         test('should have all required classes', () => {
-            const classes = ['swordMaster', 'xingtianDancer', 'maoshanDaoist', 'geomancer'];
+            const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
 
             classes.forEach(classId => {
                 expect(ClassData[classId]).toBeDefined();
@@ -49,46 +49,46 @@ describe('Class Selection', () => {
 
                 expect(swordMaster.id).toBe('swordMaster');
                 expect(swordMaster.name).toBe('御剑师');
-                expect(swordMaster.desc).toBe('剑气纵横三万里');
-                expect(swordMaster.stats.speed).toBe(2);
-                expect(swordMaster.stats.attack).toBe(3);
+                expect(swordMaster.desc).toBe('每层地牢一次，你可以将上一回合未使用的一颗能量骰子保留在原位');
+                expect(swordMaster.stats.speed).toBe(1);
+                expect(swordMaster.stats.attack).toBe(1);
                 expect(swordMaster.stats.defense).toBe(1);
                 expect(swordMaster.stats.range).toBe(2);
             });
 
-            test('should have passive skill 御剑术', () => {
+            test('should have active skill 御剑术', () => {
                 const swordMaster = ClassData.swordMaster;
 
                 expect(swordMaster.skills).toBeDefined();
                 expect(swordMaster.skills).toHaveLength(1);
                 expect(swordMaster.skills[0].name).toBe('御剑术');
-                expect(swordMaster.skills[0].type).toBe('passive');
-                expect(swordMaster.skills[0].description).toBe('攻击范围+1');
+                expect(swordMaster.skills[0].type).toBe('active');
+                expect(swordMaster.skills[0].description).toBe('每层一次：保留上一回合未使用的一颗能量骰子');
+                expect(swordMaster.skills[0].cooldown).toBe('per_level');
             });
         });
 
-        describe('XingtianDancer (刑天舞者)', () => {
+        describe('XingtianWarrior (刑天武者)', () => {
             test('should have correct class data', () => {
-                const xingtianDancer = ClassData.xingtianDancer;
+                const xingtianWarrior = ClassData.xingtianWarrior;
 
-                expect(xingtianDancer.id).toBe('xingtianDancer');
-                expect(xingtianDancer.name).toBe('刑天舞者');
-                expect(xingtianDancer.desc).toBe('刑天舞干戚，猛志固常在');
-                expect(xingtianDancer.stats.speed).toBe(3);
-                expect(xingtianDancer.stats.attack).toBe(4);
-                expect(xingtianDancer.stats.defense).toBe(1);
-                expect(xingtianDancer.stats.range).toBe(1);
+                expect(xingtianWarrior.id).toBe('xingtianWarrior');
+                expect(xingtianWarrior.name).toBe('刑天武者');
+                expect(xingtianWarrior.desc).toBe('刑天舞干戚，猛志固常在');
+                expect(xingtianWarrior.stats.speed).toBe(1);
+                expect(xingtianWarrior.stats.attack).toBe(1);
+                expect(xingtianWarrior.stats.defense).toBe(1);
+                expect(xingtianWarrior.stats.range).toBe(2);
             });
 
-            test('should have active skill 干戚之舞', () => {
-                const xingtianDancer = ClassData.xingtianDancer;
+            test('should have passive skill 绝境反击', () => {
+                const xingtianWarrior = ClassData.xingtianWarrior;
 
-                expect(xingtianDancer.skills).toBeDefined();
-                expect(xingtianDancer.skills).toHaveLength(1);
-                expect(xingtianDancer.skills[0].name).toBe('干戚之舞');
-                expect(xingtianDancer.skills[0].type).toBe('active');
-                expect(xingtianDancer.skills[0].description).toBe('每层一次：所有骰子点数+1');
-                expect(xingtianDancer.skills[0].cooldown).toBe('per_level');
+                expect(xingtianWarrior.skills).toBeDefined();
+                expect(xingtianWarrior.skills).toHaveLength(1);
+                expect(xingtianWarrior.skills[0].name).toBe('绝境反击');
+                expect(xingtianWarrior.skills[0].type).toBe('passive');
+                expect(xingtianWarrior.skills[0].description).toBe('当生命值为1时，每回合可以重掷所有骰子一次');
             });
         });
 

@@ -25,8 +25,8 @@ export default class Main {
          * 否则使用 document.getElementById (浏览器)
          */
         this.canvas = null;
-        const isWeChatGame = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
-        if (isWeChatGame) {
+        this.isWeChatGame = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
+        if (this.isWeChatGame) {
             this.canvas = wx.createCanvas();
 
             const sysInfo = wx.getSystemInfoSync();
@@ -57,7 +57,7 @@ export default class Main {
 
         // 获取pencil画布
         this.pencilCanvas = null;
-        if (!isWeChatGame) {
+        if (!this.isWeChatGame) {
             this.pencilCanvas = document.getElementById('pencilCanvas');
             if (this.pencilCanvas) {
                 console.log(`[浏览器环境] Pencil Canvas 尺寸: ${this.pencilCanvas.width} x ${this.pencilCanvas.height}`);
@@ -69,6 +69,7 @@ export default class Main {
         this.gameState.toastManager = new ToastManager(this.eventBus); // Initialize ToastManager
         this.gameState.animationManager = new AnimationManager(this.eventBus); // Initialize AnimationManager
         this.imageLoader = new ImageLoader(this.eventBus);
+        this.gameState.imageLoader = this.imageLoader; // Expose ImageLoader to GameState for Renderer
         this.spriteAnimationManager = new SpriteAnimationManager(this.eventBus);
         this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
@@ -155,7 +156,7 @@ export default class Main {
     async loadSprites() {
         const classSpriteMap = {
             swordMaster: 'sword-master',
-            xingtianDancer: 'xingtian-dancer',
+            xingtianWarrior: 'xingtian-warrior',
             maoshanDaoist: 'maoshan-daoist',
             geomancer: 'geomancer'
         };
@@ -179,11 +180,37 @@ export default class Main {
 
         const loadPromises = manifestPaths.map(async (path) => {
             try {
-                const response = await fetch(path);
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch ${path}: ${response.status}`);
+                let manifest;
+
+                if (this.isWeChatGame) {
+                    // WeChat Mini Game: use FileSystemManager to read local JSON
+                    manifest = await new Promise((resolve, reject) => {
+                        const fs = wx.getFileSystemManager();
+                        fs.readFile({
+                            filePath: path,
+                            encoding: 'utf8',
+                            success: (res) => {
+                                try {
+                                    const data = JSON.parse(res.data);
+                                    resolve(data);
+                                } catch (e) {
+                                    reject(new Error(`Failed to parse JSON for ${path}: ${e.message}`));
+                                }
+                            },
+                            fail: (err) => {
+                                reject(new Error(`Failed to read file ${path}: ${err.errMsg}`));
+                            }
+                        });
+                    });
+                } else {
+                    // Web Browser: use fetch
+                    const response = await fetch(path);
+                    if (!response.ok) {
+                        throw new Error(`Failed to fetch ${path}: ${response.status}`);
+                    }
+                    manifest = await response.json();
                 }
-                const manifest = await response.json();
+
                 await this.spriteAnimationManager.loadSpriteManifest(manifest);
                 console.log(`Loaded sprite manifest: ${path}`);
             } catch (error) {
@@ -381,7 +408,7 @@ export default class Main {
         const cIconSize = ui.CLASS_ICON_SIZE;
         const cIconGap = ui.CLASS_ICON_GAP;
 
-        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+        const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
         const totalIconW = classes.length * cIconSize + (classes.length - 1) * cIconGap;
         const cIconStartX = Math.floor((width - totalIconW) / 2);
 
@@ -571,7 +598,7 @@ export default class Main {
                 primary: true,
                 onClick: () => {
                     console.log('[Class Selection] Confirm button clicked');
-                    const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+        const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
                     const currentIdx = this.gameState.ui.classSelectionIndex;
                     if (currentIdx >= 0 && currentIdx < classes.length) {
                         this.verifyAndSelectClass(classes[currentIdx]);

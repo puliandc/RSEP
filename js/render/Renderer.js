@@ -668,7 +668,7 @@ export class Renderer {
         this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
         this.ctx.fillRect(0, 0, GameConfig.DESIGN_WIDTH, GameConfig.DESIGN_HEIGHT);
 
-        const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+        const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
         const currentIdx = this.state.ui.classSelectionIndex || 0;
         const currentClassId = classes[currentIdx];
         const classData = ClassData[currentClassId];
