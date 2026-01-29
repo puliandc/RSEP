@@ -1,9 +1,11 @@
 import { GameConfig } from './GameConfig.js';
+import { SpriteAnimationManager } from './SpriteAnimationManager.js';
 
 export class AnimationManager {
     constructor(eventBus = null) {
         this.animations = [];
         this.eventBus = eventBus;
+        this.spriteAnimationManager = new SpriteAnimationManager(eventBus);
 
         if (this.eventBus) {
             this.eventBus.on('FX_ADD', (data) => {
@@ -59,10 +61,14 @@ export class AnimationManager {
                 anim.velocity.y += anim.gravity;
             }
         }
+
+        this.spriteAnimationManager.update();
     }
 
     render(ctx) {
         const now = Date.now();
+
+        this.renderSprites(ctx);
 
         for (const anim of this.animations) {
             const elapsed = now - anim.startTime;
@@ -157,5 +163,9 @@ export class AnimationManager {
             ctx.arc(px, py, 3, 0, Math.PI * 2);
             ctx.fill();
         }
+    }
+
+    renderSprites(ctx) {
+        this.spriteAnimationManager.render(ctx);
     }
 }

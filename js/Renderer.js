@@ -1,6 +1,20 @@
 import { GameConfig } from './GameConfig.js';
 import { ClassData } from './ClassSystem.js';
 
+const CLASS_SPRITE_MAP = {
+    'swordMaster': 'sword-master',
+    'xingtianDancer': 'xingtian-dancer',
+    'maoshanDaoist': 'maoshan-daoist',
+    'geomancer': 'geomancer'
+};
+
+const MONSTER_SPRITE_MAP = {
+    'giantScorpion': 'giant-scorpion',
+    'flyingHead': 'flying-head',
+    'mandrill': 'mandrill',
+    'dragon': 'dragon'
+};
+
 export class Renderer {
     constructor(canvas, gameState, dpr, logicalWidth, logicalHeight) {
         this.canvas = canvas;
@@ -156,36 +170,53 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        const cx = ox + p.x * ts + ts / 2;
-        const cy = oy + p.y * ts + ts / 2;
+        const cx = Math.round(ox + p.x * ts + ts / 2);
+        const cy = Math.round(oy + p.y * ts + ts / 2);
         const r = ts / 2 - 5;
 
-        // Player Circle
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        this.ctx.fillStyle = GameConfig.COLORS.PLAYER || '#3498db';
-        this.ctx.fill();
+        let spriteDrawn = false;
+        if (this.state.spriteAnimationManager) {
+            const spriteId = CLASS_SPRITE_MAP[p.class];
+            if (spriteId) {
+                const spriteSize = 100;
+                const drawX = Math.round(cx - spriteSize / 2);
+                const drawY = Math.round(cy - spriteSize / 2);
 
-        this.ctx.strokeStyle = '#fff';
-        this.ctx.lineWidth = 3;
-        this.ctx.stroke();
-
-        // Player Icon/Text - 显示当前职业名称
-        this.ctx.fillStyle = '#fff';
-        this.ctx.font = 'bold 32px "Songti SC", serif';
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-
-        // 获取当前职业名称
-        let playerText = '侠';
-        if (this.state.player.class) {
-            const classData = ClassData[this.state.player.class];
-            if (classData && classData.name) {
-                playerText = classData.name[0]; // 显示职业名称的第一个字
+                const frame = this.state.spriteAnimationManager.getCurrentFrame('player', drawX, drawY);
+                if (frame) {
+                    this.ctx.drawImage(frame, drawX, drawY, spriteSize, spriteSize);
+                    spriteDrawn = true;
+                }
             }
         }
 
-        this.ctx.fillText(playerText, cx, cy);
+        if (!spriteDrawn) {
+            this.ctx.beginPath();
+            this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            this.ctx.fillStyle = GameConfig.COLORS.PLAYER || '#3498db';
+            this.ctx.fill();
+
+            this.ctx.strokeStyle = '#fff';
+            this.ctx.lineWidth = 3;
+            this.ctx.stroke();
+
+            // Player Icon/Text - 显示当前职业名称
+            this.ctx.fillStyle = '#fff';
+            this.ctx.font = 'bold 32px "Songti SC", serif';
+            this.ctx.textAlign = 'center';
+            this.ctx.textBaseline = 'middle';
+
+            // 获取当前职业名称
+            let playerText = '侠';
+            if (this.state.player.class) {
+                const classData = ClassData[this.state.player.class];
+                if (classData && classData.name) {
+                    playerText = classData.name[0]; // 显示职业名称的第一个字
+                }
+            }
+
+            this.ctx.fillText(playerText, cx, cy);
+        }
     }
 
     drawMonsters() {
@@ -196,29 +227,46 @@ export class Renderer {
         this.state.monsters.forEach(m => {
             if (m.hp <= 0) return;
 
-            const drawX = (m.visualX !== undefined) ? m.visualX : m.x;
-            const drawY = (m.visualY !== undefined) ? m.visualY : m.y;
+            const drawPosRawX = (m.visualX !== undefined) ? m.visualX : m.x;
+            const drawPosRawY = (m.visualY !== undefined) ? m.visualY : m.y;
 
-            const cx = ox + drawX * ts + ts / 2;
-            const cy = oy + drawY * ts + ts / 2;
+            const cx = Math.round(ox + drawPosRawX * ts + ts / 2);
+            const cy = Math.round(oy + drawPosRawY * ts + ts / 2);
             const r = ts / 2 - 5;
 
-            // Monster Circle
-            this.ctx.beginPath();
-            this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            this.ctx.fillStyle = GameConfig.COLORS.MONSTER || '#e74c3c';
-            this.ctx.fill();
+            let spriteDrawn = false;
+            if (this.state.spriteAnimationManager) {
+                const spriteId = MONSTER_SPRITE_MAP[m.type];
+                if (spriteId) {
+                    const spriteSize = 100;
+                    const drawX = Math.round(cx - spriteSize / 2);
+                    const drawY = Math.round(cy - spriteSize / 2);
 
-            this.ctx.strokeStyle = '#2c3e50';
-            this.ctx.lineWidth = 3;
-            this.ctx.stroke();
+                    const frame = this.state.spriteAnimationManager.getCurrentFrame(m.id, drawX, drawY);
+                    if (frame) {
+                        this.ctx.drawImage(frame, drawX, drawY, spriteSize, spriteSize);
+                        spriteDrawn = true;
+                    }
+                }
+            }
 
-            // Monster Icon
-            this.ctx.fillStyle = '#fff';
-            this.ctx.font = 'bold 28px "Songti SC", serif';
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(m.name ? m.name[0] : '怪', cx, cy);
+            if (!spriteDrawn) {
+                this.ctx.beginPath();
+                this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                this.ctx.fillStyle = GameConfig.COLORS.MONSTER || '#e74c3c';
+                this.ctx.fill();
+
+                this.ctx.strokeStyle = '#2c3e50';
+                this.ctx.lineWidth = 3;
+                this.ctx.stroke();
+
+                // Monster Icon
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = 'bold 28px "Songti SC", serif';
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(m.name ? m.name[0] : '怪', cx, cy);
+            }
 
             // HP Bar
             const barW = ts - 10;

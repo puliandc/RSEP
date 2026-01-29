@@ -34,7 +34,7 @@ describe('Class Selection', () => {
 
     describe('ClassData Availability', () => {
         test('should have all required classes', () => {
-            const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+            const classes = ['swordMaster', 'xingtianDancer', 'maoshanDaoist', 'geomancer'];
 
             classes.forEach(classId => {
                 expect(ClassData[classId]).toBeDefined();
@@ -43,90 +43,118 @@ describe('Class Selection', () => {
     });
 
     describe('Class Definitions', () => {
-        describe('Paladin (苦行僧)', () => {
+        describe('SwordMaster (御剑师)', () => {
             test('should have correct class data', () => {
-                const paladin = ClassData.paladin;
+                const swordMaster = ClassData.swordMaster;
 
-                expect(paladin.id).toBe('paladin');
-                expect(paladin.name).toBe('苦行僧');
-                expect(paladin.desc).toBe('若有未用骰子，保留一颗至下回合');
-                expect(paladin.stats.speed).toBe(2);
-                expect(paladin.stats.attack).toBe(2);
-                expect(paladin.stats.defense).toBe(2);
-                expect(paladin.stats.range).toBe(1);
+                expect(swordMaster.id).toBe('swordMaster');
+                expect(swordMaster.name).toBe('御剑师');
+                expect(swordMaster.desc).toBe('剑气纵横三万里');
+                expect(swordMaster.stats.speed).toBe(2);
+                expect(swordMaster.stats.attack).toBe(3);
+                expect(swordMaster.stats.defense).toBe(1);
+                expect(swordMaster.stats.range).toBe(2);
+            });
+
+            test('should have passive skill 御剑术', () => {
+                const swordMaster = ClassData.swordMaster;
+
+                expect(swordMaster.skills).toBeDefined();
+                expect(swordMaster.skills).toHaveLength(1);
+                expect(swordMaster.skills[0].name).toBe('御剑术');
+                expect(swordMaster.skills[0].type).toBe('passive');
+                expect(swordMaster.skills[0].description).toBe('攻击范围+1');
             });
         });
 
-        describe('Barbarian (赤鬼)', () => {
+        describe('XingtianDancer (刑天舞者)', () => {
             test('should have correct class data', () => {
-                const barbarian = ClassData.barbarian;
+                const xingtianDancer = ClassData.xingtianDancer;
 
-                expect(barbarian.id).toBe('barbarian');
-                expect(barbarian.name).toBe('赤鬼');
-                expect(barbarian.desc).toBe('濒死(1HP)时，全部骰子重投一次');
-                expect(barbarian.stats.speed).toBe(2);
-                expect(barbarian.stats.attack).toBe(3);
-                expect(barbarian.stats.defense).toBe(1);
-                expect(barbarian.stats.range).toBe(1);
+                expect(xingtianDancer.id).toBe('xingtianDancer');
+                expect(xingtianDancer.name).toBe('刑天舞者');
+                expect(xingtianDancer.desc).toBe('刑天舞干戚，猛志固常在');
+                expect(xingtianDancer.stats.speed).toBe(3);
+                expect(xingtianDancer.stats.attack).toBe(4);
+                expect(xingtianDancer.stats.defense).toBe(1);
+                expect(xingtianDancer.stats.range).toBe(1);
+            });
+
+            test('should have active skill 干戚之舞', () => {
+                const xingtianDancer = ClassData.xingtianDancer;
+
+                expect(xingtianDancer.skills).toBeDefined();
+                expect(xingtianDancer.skills).toHaveLength(1);
+                expect(xingtianDancer.skills[0].name).toBe('干戚之舞');
+                expect(xingtianDancer.skills[0].type).toBe('active');
+                expect(xingtianDancer.skills[0].description).toBe('每层一次：所有骰子点数+1');
+                expect(xingtianDancer.skills[0].cooldown).toBe('per_level');
             });
         });
 
-        describe('Ranger (巫女)', () => {
+        describe('MaoshanDaoist (茅山道士)', () => {
             test('should have correct class data', () => {
-                const ranger = ClassData.ranger;
+                const maoshanDaoist = ClassData.maoshanDaoist;
 
-                expect(ranger.id).toBe('ranger');
-                expect(ranger.name).toBe('巫女');
-                expect(ranger.desc).toBe('可将骰子分配给射程');
-                expect(ranger.stats.speed).toBe(2);
-                expect(ranger.stats.attack).toBe(2);
-                expect(ranger.stats.defense).toBe(1);
-                expect(ranger.stats.range).toBe(2);
+                expect(maoshanDaoist.id).toBe('maoshanDaoist');
+                expect(maoshanDaoist.name).toBe('茅山道士');
+                expect(maoshanDaoist.desc).toBe('符箓驱邪，道法自然');
+                expect(maoshanDaoist.stats.speed).toBe(2);
+                expect(maoshanDaoist.stats.attack).toBe(2);
+                expect(maoshanDaoist.stats.defense).toBe(2);
+                expect(maoshanDaoist.stats.range).toBe(1);
+            });
+
+            test('should have passive skill 符箓', () => {
+                const maoshanDaoist = ClassData.maoshanDaoist;
+
+                expect(maoshanDaoist.skills).toBeDefined();
+                expect(maoshanDaoist.skills).toHaveLength(1);
+                expect(maoshanDaoist.skills[0].name).toBe('符箓');
+                expect(maoshanDaoist.skills[0].type).toBe('passive');
+                expect(maoshanDaoist.skills[0].description).toBe('防御力+1');
             });
         });
 
-        describe('Wizard (阴阳师)', () => {
+        describe('Geomancer (堪舆家)', () => {
             test('should have correct class data', () => {
-                const wizard = ClassData.wizard;
+                const geomancer = ClassData.geomancer;
 
-                expect(wizard.id).toBe('wizard');
-                expect(wizard.name).toBe('阴阳师');
-                expect(wizard.desc).toBe('每层一次：重投所有骰子');
-                expect(wizard.stats.speed).toBe(2);
-                expect(wizard.stats.attack).toBe(2);
-                expect(wizard.stats.defense).toBe(1);
-                expect(wizard.stats.range).toBe(1);
+                expect(geomancer.id).toBe('geomancer');
+                expect(geomancer.name).toBe('堪舆家');
+                expect(geomancer.desc).toBe('风水相地，趋吉避凶');
+                expect(geomancer.stats.speed).toBe(2);
+                expect(geomancer.stats.attack).toBe(2);
+                expect(geomancer.stats.defense).toBe(2);
+                expect(geomancer.stats.range).toBe(1);
             });
-        });
 
-        describe('Rogue (影忍)', () => {
-            test('should have correct class data', () => {
-                const rogue = ClassData.rogue;
+            test('should have active skill 风水术', () => {
+                const geomancer = ClassData.geomancer;
 
-                expect(rogue.id).toBe('rogue');
-                expect(rogue.name).toBe('影忍');
-                expect(rogue.desc).toBe('每层一次：所有骰子点数+1');
-                expect(rogue.stats.speed).toBe(3);
-                expect(rogue.stats.attack).toBe(2);
-                expect(rogue.stats.defense).toBe(1);
-                expect(rogue.stats.range).toBe(1);
+                expect(geomancer.skills).toBeDefined();
+                expect(geomancer.skills).toHaveLength(1);
+                expect(geomancer.skills[0].name).toBe('风水术');
+                expect(geomancer.skills[0].type).toBe('active');
+                expect(geomancer.skills[0].description).toBe('每层一次：重投所有骰子');
+                expect(geomancer.skills[0].cooldown).toBe('per_level');
             });
         });
     });
 
     describe('Class Selection Simulation', () => {
         test('should select default class by index', () => {
-            const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+            const classes = ['swordMaster', 'xingtianDancer', 'maoshanDaoist', 'geomancer'];
             const selectedClassId = classes[state.ui.classSelectionIndex];
             const classData = ClassData[selectedClassId];
 
-            expect(selectedClassId).toBe('paladin');
+            expect(selectedClassId).toBe('swordMaster');
             expect(classData).toBeDefined();
-            expect(classData.name).toBe('苦行僧');
+            expect(classData.name).toBe('御剑师');
         });
 
         test('should apply class stats to player', () => {
-            const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+            const classes = ['swordMaster', 'xingtianDancer', 'maoshanDaoist', 'geomancer'];
             const selectedClassId = classes[state.ui.classSelectionIndex];
             const classData = ClassData[selectedClassId];
 
@@ -136,35 +164,31 @@ describe('Class Selection', () => {
             state.player.baseDefense = classData.stats.defense;
             state.player.baseRange = classData.stats.range;
 
-            expect(state.player.class).toBe('paladin');
+            expect(state.player.class).toBe('swordMaster');
             expect(state.player.baseSpeed).toBe(2);
-            expect(state.player.baseAttack).toBe(2);
-            expect(state.player.baseDefense).toBe(2);
-            expect(state.player.baseRange).toBe(1);
+            expect(state.player.baseAttack).toBe(3);
+            expect(state.player.baseDefense).toBe(1);
+            expect(state.player.baseRange).toBe(2);
         });
     });
 
     describe('Stat Application Verification', () => {
         const testCases = [
             {
-                classId: 'paladin',
+                classId: 'swordMaster',
+                expected: { speed: 2, attack: 3, defense: 1, range: 2 }
+            },
+            {
+                classId: 'xingtianDancer',
+                expected: { speed: 3, attack: 4, defense: 1, range: 1 }
+            },
+            {
+                classId: 'maoshanDaoist',
                 expected: { speed: 2, attack: 2, defense: 2, range: 1 }
             },
             {
-                classId: 'barbarian',
-                expected: { speed: 2, attack: 3, defense: 1, range: 1 }
-            },
-            {
-                classId: 'ranger',
-                expected: { speed: 2, attack: 2, defense: 1, range: 2 }
-            },
-            {
-                classId: 'wizard',
-                expected: { speed: 2, attack: 2, defense: 1, range: 1 }
-            },
-            {
-                classId: 'rogue',
-                expected: { speed: 3, attack: 2, defense: 1, range: 1 }
+                classId: 'geomancer',
+                expected: { speed: 2, attack: 2, defense: 2, range: 1 }
             }
         ];
 

@@ -1,7 +1,7 @@
 export const MonsterData = {
-    spider: {
-        type: 'spider',
-        name: '五毒·蝎',
+    giantScorpion: {
+        type: 'giantScorpion',
+        name: '巨型蝎子',
         hp: 2,
         speed: 5,
         attack: 4,
@@ -9,18 +9,18 @@ export const MonsterData = {
         range: 3,
         color: '#8e44ad'
     },
-    skeleton: {
-        type: 'skeleton',
-        name: '枯骨兵',
+    flyingHead: {
+        type: 'flyingHead',
+        name: '飞头蛮兵',
         hp: 3,
-        speed: 4,
+        speed: 6,
         attack: 5,
-        defense: 4,
+        defense: 3,
         range: 4,
         color: '#bdc3c7'
     },
-    ogre: {
-        type: 'ogre',
+    mandrill: {
+        type: 'mandrill',
         name: '山魈',
         hp: 5,
         speed: 3,

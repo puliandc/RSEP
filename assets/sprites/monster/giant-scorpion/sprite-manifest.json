@@ -1,0 +1,34 @@
+{
+  "type": "monster",
+  "name": "giant-scorpion",
+  "displayName": "",
+  "animations": {
+    "idle": [
+      "idle_0.jpg",
+      "idle_1.jpg",
+      "idle_2.jpg",
+      "idle_3.jpg"
+    ],
+    "move": [
+      "move_0.jpg",
+      "move_1.jpg",
+      "move_2.jpg",
+      "move_3.jpg"
+    ],
+    "attack": [
+      "attack_0.jpg",
+      "attack_1.jpg",
+      "attack_2.jpg",
+      "attack_3.jpg"
+    ],
+    "hit": [
+      "hit_0.jpg",
+      "hit_1.jpg",
+      "hit_2.jpg",
+      "hit_3.jpg"
+    ]
+  },
+  "frameWidth": 100,
+  "frameHeight": 100,
+  "generatedAt": "2026-01-29T09:51:48.874Z"
+}

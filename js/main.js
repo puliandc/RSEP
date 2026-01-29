@@ -10,6 +10,7 @@ import { ClassData } from './ClassSystem.js';
 import { EventBus } from './core/EventBus.js';
 import { EventTypes } from './core/EventTypes.js';
 import { ImageLoader } from './ImageLoader.js';
+import { SpriteAnimationManager } from './SpriteAnimationManager.js';
 import Component from './render/Component.js';
 import DieComponent from './render/ui/DieComponent.js';
 import ButtonComponent from './render/ui/ButtonComponent.js';
@@ -67,7 +68,8 @@ export default class Main {
         this.eventBus = new EventBus();
         this.gameState.toastManager = new ToastManager(this.eventBus); // Initialize ToastManager
         this.gameState.animationManager = new AnimationManager(this.eventBus); // Initialize AnimationManager
-        this.imageLoader = new ImageLoader(this.eventBus); // Initialize ImageLoader
+        this.imageLoader = new ImageLoader(this.eventBus);
+        this.spriteAnimationManager = new SpriteAnimationManager(this.eventBus);
         this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
@@ -90,6 +92,7 @@ export default class Main {
         this._requestAnimationFrame = this.resolveRequestAnimationFrame();
 
         this.loadLevel(LevelData[0]);
+        this.loadSprites();
         this.start();
     }
 
@@ -102,6 +105,20 @@ export default class Main {
         this.gameState.player.y = levelData.playerStart.y;
         this.gameState.exit = levelData.exitPosition;
         this.gameState.levelSkillUsed = false;
+
+        const monsterSpriteMap = {
+            giantScorpion: 'giant-scorpion',
+            flyingHead: 'flying-head',
+            mandrill: 'mandrill',
+            dragon: 'dragon'
+        };
+
+        this.gameState.monsters.forEach(monster => {
+            const spriteId = monsterSpriteMap[monster.type];
+            if (spriteId) {
+                this.spriteAnimationManager.playAnimation(monster.id, spriteId + '-idle', { loop: true });
+            }
+        });
 
         // 随机分配地块图片
         this.gameState.clearTileImageMap();
@@ -122,7 +139,7 @@ export default class Main {
         if (this.renderer) {
             this.renderer.fadeState = 'none';
             this.renderer.fadeAlpha = 0;
-            this.renderer.gridDirty = true; // Invalidate static cache
+            this.renderer.gridDirty = true;
         }
 
         this.updateUiLayout();
@@ -133,6 +150,64 @@ export default class Main {
         }
 
         console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
+    }
+
+    async loadSprites() {
+        const classSpriteMap = {
+            swordMaster: 'sword-master',
+            xingtianDancer: 'xingtian-dancer',
+            maoshanDaoist: 'maoshan-daoist',
+            geomancer: 'geomancer'
+        };
+
+        const monsterSpriteMap = {
+            giantScorpion: 'giant-scorpion',
+            flyingHead: 'flying-head',
+            mandrill: 'mandrill',
+            dragon: 'dragon'
+        };
+
+        const manifestPaths = [];
+
+        Object.entries(classSpriteMap).forEach(([classType, spriteName]) => {
+            manifestPaths.push(`assets/sprites/adventurer/${spriteName}/sprite-manifest.json`);
+        });
+
+        Object.entries(monsterSpriteMap).forEach(([monsterType, spriteName]) => {
+            manifestPaths.push(`assets/sprites/monster/${spriteName}/sprite-manifest.json`);
+        });
+
+        const loadPromises = manifestPaths.map(async (path) => {
+            try {
+                const response = await fetch(path);
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch ${path}: ${response.status}`);
+                }
+                const manifest = await response.json();
+                await this.spriteAnimationManager.loadSpriteManifest(manifest);
+                console.log(`Loaded sprite manifest: ${path}`);
+            } catch (error) {
+                console.warn(`Failed to load sprite manifest ${path}:`, error);
+                return null;
+            }
+        });
+
+        await Promise.all(loadPromises);
+
+        if (this.eventBus) {
+            this.eventBus.emit('SPRITE_LOADING_COMPLETE', {
+                total: manifestPaths.length,
+                loaded: manifestPaths.length
+            });
+        }
+
+        console.log('All sprite manifests loaded');
+
+        if (this.gameState.player.class) {
+            const spriteId = classSpriteMap[this.gameState.player.class];
+            this.spriteAnimationManager.playAnimation('player', spriteId + '-idle', { loop: true });
+            console.log(`Started idle animation for player: ${spriteId}-idle`);
+        }
     }
 
     start() {
@@ -197,6 +272,10 @@ export default class Main {
 
         if (this.gameState.animationManager) {
             this.gameState.animationManager.update();
+        }
+
+        if (this.spriteAnimationManager) {
+            this.spriteAnimationManager.update();
         }
 
         // Render
