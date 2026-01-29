@@ -1,0 +1,150 @@
+{
+  "tiles": [
+    {
+      "id": 0,
+      "file": "tile_00.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 1,
+      "file": "tile_01.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 2,
+      "file": "tile_02.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 3,
+      "file": "tile_03.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 4,
+      "file": "tile_04.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 5,
+      "file": "tile_05.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 6,
+      "file": "tile_06.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 7,
+      "file": "tile_07.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 8,
+      "file": "tile_08.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 133,
+      "transparent": true
+    },
+    {
+      "id": 9,
+      "file": "tile_09.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 133,
+      "transparent": true
+    },
+    {
+      "id": 10,
+      "file": "tile_10.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 11,
+      "file": "tile_11.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 12,
+      "file": "tile_12.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 133,
+      "transparent": true
+    },
+    {
+      "id": 13,
+      "file": "tile_13.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 133,
+      "transparent": true
+    },
+    {
+      "id": 14,
+      "file": "tile_14.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    },
+    {
+      "id": 15,
+      "file": "tile_15.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 120,
+      "transparent": true
+    }
+  ],
+  "totalSizeBytes": 1972,
+  "generatedAt": "2026-01-29T07:22:52.122Z"
+}

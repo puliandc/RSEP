@@ -56,5 +56,19 @@ export class GameState {
         this.combatLog = [];
 
         this.selectedTile = null;
+
+        this.tileImageMap = new Map();
+    }
+
+    setTileImage(gridX, gridY, tileIndex) {
+        this.tileImageMap.set(`${gridX},${gridY}`, tileIndex);
+    }
+
+    getTileImage(gridX, gridY) {
+        return this.tileImageMap.get(`${gridX},${gridY}`);
+    }
+
+    clearTileImageMap() {
+        this.tileImageMap.clear();
     }
 }

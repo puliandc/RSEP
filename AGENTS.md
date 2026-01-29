@@ -42,9 +42,11 @@ RSEP/
 | State structure | js/GameState.js | Single GameState object with nested props |
 | Configuration | js/GameConfig.js | Colors, text, dimensions, constants |
 | Events | js/core/EventBus.js, js/core/EventTypes.js | Pub-sub pattern for decoupled comms |
-| Class system | js/ClassSystem.js | Character classes with skill hooks |
+| Class system | js/ClassSystem.js | Character classes & skill hooks |
 | Tests | tests/integration/, tests/unit/ | AAA pattern with test helpers |
 | Test data | tests/fixtures/ | Reusable states, scenarios, monster types |
+| Tile image loading | js/ImageLoader.js | Preload & cache tile images from manifest |
+| Tile splitting tool | scripts/split-tiles.js | Convert 2048×2048 to 16 tiles |
 
 ## CODE MAP
 
@@ -60,6 +62,7 @@ RSEP/
 | EventTypes | Const | js/core/EventTypes.js | 12 | Event type constants |
 | ClassSystem | Class | js/ClassSystem.js | 2 | Character classes & skills |
 | GameConfig | Const | js/GameConfig.js | 15 | Global configuration |
+| ImageLoader | Class | js/ImageLoader.js | 2 | Load and cache tile images |
 
 ## CONVENTIONS
 
@@ -88,11 +91,144 @@ RSEP/
 - **Viewport transform**: Canvas offset + scale applied in Renderer
 - **Math.round() mandatory** for all canvas coordinates (prevents sub-pixel blur)
 
+## IMAGE ASSETS AND TILE SYSTEM
+
+### Tile Splitting Workflow
+
+使用 `scripts/split-tiles.js` 切分 2048×2048 图片为 16 张地块图片。
+
+**输入要求**：
+- 图片尺寸：2048×2048 像素
+- 输出格式：4×4 网格（16 张地块）
+
+**切分流程**：
+```bash
+cd scripts
+npm install
+npm run split-tiles --input <path/to/source.png> --output ../assets/tiles/
+```
+
+**输出结构**：
+```
+assets/tiles/
+├── tile_00.png      (或 .jpg)
+├── tile_01.png
+├── ...
+├── tile_15.png
+└── tile-manifest.json
+```
+
+**tile-manifest.json 格式**：
+```json
+{
+  "tiles": [
+    {
+      "id": 0,
+      "file": "tile_00.png",
+      "width": 100,
+      "height": 100,
+      "format": "png",
+      "sizeBytes": 12345,
+      "transparent": true
+    }
+  ],
+  "totalSizeBytes": 234567,
+  "generatedAt": "2025-01-29T00:00:00Z"
+}
+```
+
+### Compression Guidelines
+
+根据地块图片的透明度选择压缩格式：
+
+**PNG 格式（透明地块）**：
+- 调色板：8-16 色（适合像素艺术）
+- 质量：80
+- 目标文件大小：50-150KB/地块
+
+**JPEG 格式（不透明地块）**：
+- 质量：85
+- 目标文件大小：30-100KB/地块
+
+**总大小目标**：
+- 16 张地块总大小：2-3MB
+
+### WeChat Subpackage Strategy
+
+**分包配置**（project.config.json）：
+```json
+{
+  "subpackages": [
+    {
+      "name": "tiles",
+      "root": "assets/tiles/"
+    }
+  ]
+}
+```
+
+**分包加载**（main.js）：
+```javascript
+wx.loadSubpackage({
+  name: 'tiles',
+  success: () => {
+    console.log('Tiles subpackage loaded');
+    // 开始预加载地块图片
+    this.imageLoader.preloadTiles(manifest);
+  },
+  fail: (res) => {
+    console.error('Failed to load tiles subpackage:', res);
+  }
+});
+```
+
+**回退机制**：
+- 如果分包加载失败：游戏继续运行，使用矢量渲染（仅显示网格线）
+- 如果单张地块加载失败：跳过该地块，显示网格线
+
+### Integration Points
+
+**GameState.tileImageMap**：
+- 键：`"x,y"`，值：`tileIndex`（0-15）
+- 方法：`setTileImage(x, y, index)`, `getTileImage(x, y)`, `clearTileImageMap()`
+- 随机化时机：每次 `loadLevel()` 调用时重新生成
+
+**Renderer.drawGrid()**：
+- 先绘制地块图片（从 ImageLoader.getImage() 获取）
+- 叠加网格线（使用 GameConfig.COLORS.GRID_LINE）
+- 回退机制：图片为 null 时仅绘制网格线
+
+**静态层缓存**：
+- 地块图片在静态层中绘制一次
+- 每帧从 staticCanvas 复制到主画布
+
+### Testing Commands
+
+```bash
+# 切分地块图片
+cd scripts && npm run split-tiles --input ../path/to/image.png --output ../assets/tiles/
+
+# 验证输出
+ls assets/tiles/
+cat assets/tiles/tile-manifest.json
+
+# 运行单元测试
+npm run test:run tests/unit/split-tiles.test.js
+npm run test:run tests/unit/ImageLoader.test.js
+```
+
 ## ANTI-PATTERNS (THIS PROJECT)
 
 ### Critical (WeChat Mini Game)
 - **❌ NO hover/mouseover handlers** - Touch-only platform (see Agent.md lines 195-196)
 - **❌ NO hover-revealed UI** - Use tap-to-select instead
+
+### Image Assets
+- **❌ 不要使用 Web Image API** - 仅使用 wx.createImage()
+- **❌ 不要创建多个 wx.createCanvas() 实例** - 画布所有权规则
+- **❌ 不要更改 TILE_SIZE** - 必须保持 100×100
+- **❌ 不要使用子像素坐标** - 始终使用 Math.round()
+- **❌ 不要更改网格线颜色/透明度** - 未经测试可见性
 
 ### Rendering
 - **❌ Multiple wx.createCanvas() calls** - Single canvas ownership required
@@ -143,6 +279,13 @@ npm test              # Watch mode
 npm run test:run      # Single run
 npm run test:coverage # Generate coverage report
 npm run test:ui       # Interactive test UI
+
+# Image Assets
+# 切分地块图片
+cd scripts && npm run split-tiles --input <path> --output <path>
+# 验证输出结构
+ls assets/tiles/
+cat assets/tiles/tile-manifest.json
 
 # Manual verification (WeChat DevTools)
 # Open in WeChat DevTools → Import project → Start simulator

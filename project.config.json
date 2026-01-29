@@ -19,6 +19,12 @@
     "ignore": [],
     "include": []
   },
+  "subpackages": [
+    {
+      "name": "tiles",
+      "root": "assets/tiles/"
+    }
+  ],
   "isGameTourist": false,
   "editorSetting": {}
 }

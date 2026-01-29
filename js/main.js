@@ -9,6 +9,7 @@ import { AnimationManager } from './AnimationManager.js';
 import { ClassData } from './ClassSystem.js';
 import { EventBus } from './core/EventBus.js';
 import { EventTypes } from './core/EventTypes.js';
+import { ImageLoader } from './ImageLoader.js';
 import Component from './render/Component.js';
 import DieComponent from './render/ui/DieComponent.js';
 import ButtonComponent from './render/ui/ButtonComponent.js';
@@ -66,6 +67,7 @@ export default class Main {
         this.eventBus = new EventBus();
         this.gameState.toastManager = new ToastManager(this.eventBus); // Initialize ToastManager
         this.gameState.animationManager = new AnimationManager(this.eventBus); // Initialize AnimationManager
+        this.imageLoader = new ImageLoader(this.eventBus); // Initialize ImageLoader
         this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
         this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
         this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
@@ -101,6 +103,22 @@ export default class Main {
         this.gameState.exit = levelData.exitPosition;
         this.gameState.levelSkillUsed = false;
 
+        // 随机分配地块图片
+        this.gameState.clearTileImageMap();
+
+        for (let x = 0; x < 6; x++) {
+            for (let y = 0; y < 6; y++) {
+                const isWall = this.gameState.walls.some(w => w.x === x && w.y === y);
+                if (isWall) continue;
+
+                const isExit = this.gameState.exit.x === x && this.gameState.exit.y === y;
+                if (isExit) continue;
+
+                const tileIndex = Math.floor(Math.random() * 16);
+                this.gameState.setTileImage(x, y, tileIndex);
+            }
+        }
+
         if (this.renderer) {
             this.renderer.fadeState = 'none';
             this.renderer.fadeAlpha = 0;
@@ -108,6 +126,11 @@ export default class Main {
         }
 
         this.updateUiLayout();
+
+        // 重新生成静态层缓存
+        if (this.renderer) {
+            this.renderer.drawStaticLayer(this.canvas.width, this.canvas.height);
+        }
 
         console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
     }

@@ -16,6 +16,12 @@ export class Renderer {
         this.logicalWidth = logicalWidth || canvas.width;
         this.logicalHeight = logicalHeight || canvas.height;
 
+        if (gameState.imageLoader) {
+            this.imageLoader = gameState.imageLoader;
+        } else {
+            console.warn('ImageLoader not initialized in GameState, tile images will not render');
+        }
+
         // Static Layer Cache
         const isWeChat = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
         this.staticCanvas = isWeChat ? wx.createCanvas() : document.createElement('canvas');
@@ -367,6 +373,22 @@ export class Renderer {
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
+
+        for (let x = 0; x < cols; x++) {
+            for (let y = 0; y < rows; y++) {
+                const tileIndex = this.state.getTileImage(x, y);
+
+                if (tileIndex !== undefined && this.imageLoader) {
+                    const image = this.imageLoader.getImage(tileIndex);
+
+                    if (image) {
+                        const drawX = Math.round(ox + x * ts);
+                        const drawY = Math.round(oy + y * ts);
+                        this.ctx.drawImage(image, drawX, drawY, ts, ts);
+                    }
+                }
+            }
+        }
 
         // 1. Draw Grid Lines (经纬纵横)
         this.ctx.strokeStyle = GameConfig.COLORS.GRID_LINE;

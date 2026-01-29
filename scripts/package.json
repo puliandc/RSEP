@@ -1,0 +1,13 @@
+{
+  "name": "tile-splitter",
+  "version": "1.0.0",
+  "description": "Tile image splitting tool for pixel art tiles",
+  "type": "module",
+  "main": "split-tiles.js",
+  "scripts": {
+    "split-tiles": "node split-tiles.js"
+  },
+  "dependencies": {
+    "sharp": "^0.33.0"
+  }
+}
