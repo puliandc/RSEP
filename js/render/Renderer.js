@@ -165,8 +165,10 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        const cx = Math.round(ox + p.x * ts + ts / 2);
-        const cy = Math.round(oy + p.y * ts + ts / 2);
+        const drawX = (p.visualX !== undefined) ? p.visualX : p.x;
+        const drawY = (p.visualY !== undefined) ? p.visualY : p.y;
+        const cx = Math.round(ox + drawX * ts + ts / 2);
+        const cy = Math.round(oy + drawY * ts + ts / 2);
         const r = ts / 2 - 5;
 
         let spriteDrawn = false;

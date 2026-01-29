@@ -29,6 +29,7 @@ const TILE_CACHE_KEYS = {
 const SINGLE_IMAGE_KEYS = {
     exit: 'exit'
 };
+const PLAYER_MOVE_DURATION = 260;
 
 export default class Main {
     constructor() {
@@ -129,6 +130,8 @@ export default class Main {
         }));
         this.gameState.player.x = levelData.playerStart.x;
         this.gameState.player.y = levelData.playerStart.y;
+        this.gameState.player.visualX = this.gameState.player.x;
+        this.gameState.player.visualY = this.gameState.player.y;
         this.gameState.exit = levelData.exitPosition;
         this.gameState.levelSkillUsed = false;
 
@@ -332,19 +335,23 @@ export default class Main {
             });
 
             if (this.isWeChatGame && typeof wx !== 'undefined' && typeof wx.loadSubpackage === 'function') {
-                await new Promise((resolve, reject) => {
-                    wx.loadSubpackage({
-                        name: TILE_SUBPACKAGE_NAME,
-                        success: (res) => {
-                            console.log('[Main] Tiles subpackage loaded', res || {});
-                            resolve(res);
-                        },
-                        fail: (err) => {
-                            console.warn('[Main] Tiles subpackage load failed', err || {});
-                            reject(err);
-                        }
+                try {
+                    await new Promise((resolve, reject) => {
+                        wx.loadSubpackage({
+                            name: TILE_SUBPACKAGE_NAME,
+                            success: (res) => {
+                                console.log('[Main] Tiles subpackage loaded', res || {});
+                                resolve(res);
+                            },
+                            fail: (err) => {
+                                console.warn('[Main] Tiles subpackage load failed', err || {});
+                                reject(err);
+                            }
+                        });
                     });
-                });
+                } catch (error) {
+                    console.warn('[Main] Continue without subpackage', error && (error.errMsg || error.message || error));
+                }
             }
 
             let floorManifest = null;
@@ -1226,6 +1233,7 @@ export default class Main {
 
     tryMoveTo(gx, gy) {
         const p = this.gameState.player;
+        if (p.isMoving) return false;
         const dx = gx - p.x;
         const dy = gy - p.y;
 
@@ -1247,8 +1255,44 @@ export default class Main {
             return false;
         }
 
+        const fromX = p.x;
+        const fromY = p.y;
+
         p.x = gx;
         p.y = gy;
+
+        if (this.eventBus) {
+            p.isMoving = true;
+            p.visualX = fromX;
+            p.visualY = fromY;
+
+            if (this.spriteAnimationManager && p.spriteId) {
+                const perFrame = Math.max(50, Math.floor(PLAYER_MOVE_DURATION / 4));
+                this.spriteAnimationManager.playAnimation('player', p.spriteId, 'move', { duration: perFrame });
+            }
+
+            this.eventBus.emit('FX_ADD', {
+                type: 'player_move_step',
+                x: 0,
+                y: 0,
+                duration: PLAYER_MOVE_DURATION,
+                updateCallback: (progress) => {
+                    p.visualX = fromX + (gx - fromX) * progress;
+                    p.visualY = fromY + (gy - fromY) * progress;
+                },
+                onComplete: () => {
+                    p.visualX = gx;
+                    p.visualY = gy;
+                    p.isMoving = false;
+                    if (this.spriteAnimationManager && p.spriteId) {
+                        this.spriteAnimationManager.playAnimation('player', p.spriteId, 'idle');
+                    }
+                }
+            });
+        } else {
+            p.visualX = gx;
+            p.visualY = gy;
+        }
 
         // Recalculate Monster Intents after move
         if (this.turnSystem) {

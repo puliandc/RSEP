@@ -1,6 +1,8 @@
 import { ClassSystem } from './ClassSystem.js';
 import { GameConfig } from './GameConfig.js';
 
+const MONSTER_MOVE_DURATION = 260;
+
 export class TurnSystem {
     constructor(gameState, eventBus = null) {
         this.state = gameState;
@@ -480,9 +482,13 @@ export class TurnSystem {
         }
 
         const move = this.monsterMoveQueue.shift();
-        const duration = 150;
+        const duration = MONSTER_MOVE_DURATION;
 
         if (this.eventBus) {
+            if (this.state.spriteAnimationManager && move.monster.spriteId) {
+                const perFrame = Math.max(50, Math.floor(MONSTER_MOVE_DURATION / 4));
+                this.state.spriteAnimationManager.playAnimation(move.monster.id, move.monster.spriteId, 'move', { duration: perFrame });
+            }
             this.eventBus.emit('FX_ADD', {
                 type: 'monster_move_step',
                 x: 0,

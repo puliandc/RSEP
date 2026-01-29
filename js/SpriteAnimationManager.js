@@ -1,10 +1,11 @@
 import { GameConfig } from './GameConfig.js';
 
+// Default per-frame timing (ms) tuned for turn-based tactical games (4-frame loops)
 const ANIMATION_SPEEDS = {
-    idle: 200,
-    move: 100,
-    attack: 100,
-    hit: 100
+    idle: 180,
+    move: 120,
+    attack: 130,
+    hit: 110
 };
 
 const WHITE_KEY = {
