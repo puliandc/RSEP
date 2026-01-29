@@ -19,7 +19,16 @@ import PanelComponent from './render/ui/PanelComponent.js';
 import HeaderPanel from './render/ui/HeaderPanel.js';
 
 const TILE_SUBPACKAGE_NAME = 'tiles';
-const TILE_MANIFEST_PATH = 'assets/tiles/dungeon_tiles/tile-manifest.json';
+const FLOOR_TILE_MANIFEST_PATH = 'assets/tiles/dungeon_tiles/tile-manifest.json';
+const OBSTACLE_TILE_MANIFEST_PATH = 'assets/tiles/obstacles/tile-manifest.json';
+const EXIT_TILE_PATH = 'assets/tiles/exit.png';
+const TILE_CACHE_KEYS = {
+    floor: 'floor',
+    obstacle: 'obstacle'
+};
+const SINGLE_IMAGE_KEYS = {
+    exit: 'exit'
+};
 
 export default class Main {
     constructor() {
@@ -130,21 +139,8 @@ export default class Main {
             }
         });
 
-        // 随机分配地块图片
-        this.gameState.clearTileImageMap();
-
-        for (let x = 0; x < 6; x++) {
-            for (let y = 0; y < 6; y++) {
-                const isWall = this.gameState.walls.some(w => w.x === x && w.y === y);
-                if (isWall) continue;
-
-                const isExit = this.gameState.exit.x === x && this.gameState.exit.y === y;
-                if (isExit) continue;
-
-                const tileIndex = Math.floor(Math.random() * 16);
-                this.gameState.setTileImage(x, y, tileIndex);
-            }
-        }
+        // 随机分配地块图片（地面+障碍）
+        this.randomizeTileMaps();
 
         if (this.renderer) {
             this.renderer.fadeState = 'none';
@@ -160,6 +156,41 @@ export default class Main {
         }
 
         console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
+    }
+
+    randomizeTileMaps() {
+        if (!this.gameState || !this.gameState.grid) return;
+
+        const { rows, cols } = this.gameState.grid;
+        const floorCount = this.gameState.tileSetSizes.floor || 0;
+        const obstacleCount = this.gameState.tileSetSizes.obstacle || 0;
+
+        this.gameState.clearTileImageMap();
+        this.gameState.clearWallImageMap();
+
+        const wallSet = new Set(this.gameState.walls.map(w => `${w.x},${w.y}`));
+        const exitKey = `${this.gameState.exit.x},${this.gameState.exit.y}`;
+
+        for (let x = 0; x < cols; x++) {
+            for (let y = 0; y < rows; y++) {
+                const key = `${x},${y}`;
+
+                if (wallSet.has(key)) {
+                    if (obstacleCount > 0) {
+                        const obstacleIndex = Math.floor(Math.random() * obstacleCount);
+                        this.gameState.setWallImage(x, y, obstacleIndex);
+                    }
+                    continue;
+                }
+
+                if (key === exitKey) continue;
+
+                if (floorCount > 0) {
+                    const tileIndex = Math.floor(Math.random() * floorCount);
+                    this.gameState.setTileImage(x, y, tileIndex);
+                }
+            }
+        }
     }
 
     async loadSprites() {
@@ -261,63 +292,116 @@ export default class Main {
     }
 
     async loadTiles() {
-        const manifestPath = TILE_MANIFEST_PATH;
-        let manifest;
+        const floorManifestPath = FLOOR_TILE_MANIFEST_PATH;
+        const obstacleManifestPath = OBSTACLE_TILE_MANIFEST_PATH;
+
+        const readJson = async (filePath) => {
+            if (this.isWeChatGame) {
+                return await new Promise((resolve, reject) => {
+                    const fs = wx.getFileSystemManager();
+                    fs.readFile({
+                        filePath,
+                        encoding: 'utf8',
+                        success: (res) => {
+                            try {
+                                resolve(JSON.parse(res.data));
+                            } catch (e) {
+                                reject(new Error(`Failed to parse JSON for ${filePath}: ${e.message}`));
+                            }
+                        },
+                        fail: (err) => {
+                            reject(new Error(`Failed to read file ${filePath}: ${err.errMsg || err}`));
+                        }
+                    });
+                });
+            }
+
+            const response = await fetch(filePath);
+            if (!response.ok) {
+                throw new Error(`Failed to fetch ${filePath}: ${response.status}`);
+            }
+            return await response.json();
+        };
 
         try {
+            console.log('[Main] Loading tiles...', {
+                isWeChat: this.isWeChatGame,
+                floorManifestPath,
+                obstacleManifestPath,
+                subpackage: TILE_SUBPACKAGE_NAME
+            });
+
             if (this.isWeChatGame && typeof wx !== 'undefined' && typeof wx.loadSubpackage === 'function') {
                 await new Promise((resolve, reject) => {
                     wx.loadSubpackage({
                         name: TILE_SUBPACKAGE_NAME,
-                        success: resolve,
-                        fail: reject
-                    });
-                });
-            }
-
-            if (this.isWeChatGame) {
-                manifest = await new Promise((resolve, reject) => {
-                    const fs = wx.getFileSystemManager();
-                    fs.readFile({
-                        filePath: manifestPath,
-                        encoding: 'utf8',
                         success: (res) => {
-                            try {
-                                const data = JSON.parse(res.data);
-                                resolve(data);
-                            } catch (e) {
-                                reject(new Error(`Failed to parse JSON for ${manifestPath}: ${e.message}`));
-                            }
+                            console.log('[Main] Tiles subpackage loaded', res || {});
+                            resolve(res);
                         },
                         fail: (err) => {
-                            reject(new Error(`Failed to read file ${manifestPath}: ${err.errMsg}`));
+                            console.warn('[Main] Tiles subpackage load failed', err || {});
+                            reject(err);
                         }
                     });
                 });
-            } else {
-                const response = await fetch(manifestPath);
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch ${manifestPath}: ${response.status}`);
+            }
+
+            let floorManifest = null;
+            let obstacleManifest = null;
+
+            try {
+                floorManifest = await readJson(floorManifestPath);
+                console.log('[Main] Floor tile manifest loaded', {
+                    tiles: Array.isArray(floorManifest.tiles) ? floorManifest.tiles.length : 0
+                });
+            } catch (error) {
+                console.warn('[Main] Failed to load floor tile manifest', error.message || error);
+            }
+
+            try {
+                obstacleManifest = await readJson(obstacleManifestPath);
+                console.log('[Main] Obstacle tile manifest loaded', {
+                    tiles: Array.isArray(obstacleManifest.tiles) ? obstacleManifest.tiles.length : 0
+                });
+            } catch (error) {
+                console.warn('[Main] Failed to load obstacle tile manifest', error.message || error);
+            }
+
+            if (floorManifest && Array.isArray(floorManifest.tiles)) {
+                if (!floorManifest.basePath) {
+                    floorManifest.basePath = floorManifestPath.slice(0, floorManifestPath.lastIndexOf('/'));
                 }
-                manifest = await response.json();
+                await this.imageLoader.preloadTiles(floorManifest, { cacheKey: TILE_CACHE_KEYS.floor });
+                this.gameState.tileSetSizes.floor = floorManifest.tiles.length;
             }
 
-            if (!manifest || !Array.isArray(manifest.tiles)) {
-                console.warn('[Main] Tile manifest missing or invalid, tiles will fallback to grid only');
-                return;
+            if (obstacleManifest && Array.isArray(obstacleManifest.tiles)) {
+                if (!obstacleManifest.basePath) {
+                    obstacleManifest.basePath = obstacleManifestPath.slice(0, obstacleManifestPath.lastIndexOf('/'));
+                }
+                await this.imageLoader.preloadTiles(obstacleManifest, { cacheKey: TILE_CACHE_KEYS.obstacle });
+                this.gameState.tileSetSizes.obstacle = obstacleManifest.tiles.length;
             }
 
-            if (!manifest.basePath) {
-                manifest.basePath = manifestPath.slice(0, manifestPath.lastIndexOf('/'));
+            try {
+                const exitImage = await this.imageLoader.loadImage(EXIT_TILE_PATH);
+                this.imageLoader.setSingleImage(SINGLE_IMAGE_KEYS.exit, exitImage);
+                console.log('[Main] Exit tile loaded');
+            } catch (error) {
+                console.warn('[Main] Failed to load exit tile', error.message || error);
             }
 
-            await this.imageLoader.preloadTiles(manifest);
+            if (this.gameState.tileSetSizes.floor > 0 || this.gameState.tileSetSizes.obstacle > 0) {
+                this.randomizeTileMaps();
+            }
 
             if (this.renderer) {
                 this.renderer.gridDirty = true;
             }
         } catch (error) {
-            console.warn('[Main] Failed to load tiles:', error);
+            const message = error && (error.message || error.errMsg || error.toString());
+            console.warn('[Main] Failed to load tiles:', message || error || {});
         }
     }
 

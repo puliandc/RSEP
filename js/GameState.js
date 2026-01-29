@@ -60,6 +60,11 @@ export class GameState {
         this.selectedTile = null;
 
         this.tileImageMap = new Map();
+        this.wallImageMap = new Map();
+        this.tileSetSizes = {
+            floor: 0,
+            obstacle: 0
+        };
     }
 
     setTileImage(gridX, gridY, tileIndex) {
@@ -72,5 +77,17 @@ export class GameState {
 
     clearTileImageMap() {
         this.tileImageMap.clear();
+    }
+
+    setWallImage(gridX, gridY, tileIndex) {
+        this.wallImageMap.set(`${gridX},${gridY}`, tileIndex);
+    }
+
+    getWallImage(gridX, gridY) {
+        return this.wallImageMap.get(`${gridX},${gridY}`);
+    }
+
+    clearWallImageMap() {
+        this.wallImageMap.clear();
     }
 }

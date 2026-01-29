@@ -429,7 +429,7 @@ export class Renderer {
                 const tileIndex = this.state.getTileImage(x, y);
 
                 if (tileIndex !== undefined && this.imageLoader) {
-                    const image = this.imageLoader.getImage(tileIndex);
+                    const image = this.imageLoader.getImage(tileIndex, 'floor');
 
                     if (image) {
                         const drawX = Math.round(ox + x * ts);
@@ -483,6 +483,14 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
+        const exitImage = this.imageLoader ? this.imageLoader.getSingleImage('exit') : null;
+        if (exitImage) {
+            const drawX = Math.round(ox + x * ts);
+            const drawY = Math.round(oy + y * ts);
+            this.ctx.drawImage(exitImage, drawX, drawY, ts, ts);
+            return;
+        }
+
         // Draw Bamboo/Exit symbol
         const cx = ox + x * ts + ts / 2;
         const cy = oy + y * ts + ts / 2;
@@ -512,24 +520,38 @@ export class Renderer {
         const oy = GameConfig.GRID_OFFSET_Y;
 
         this.state.walls.forEach(w => {
-            const x = ox + w.x * ts;
-            const y = oy + w.y * ts;
+            const drawX = Math.round(ox + w.x * ts);
+            const drawY = Math.round(oy + w.y * ts);
+            let drawn = false;
 
-            this.ctx.fillStyle = GameConfig.COLORS.WALL;
-            this.ctx.fillRect(x + 5, y + 5, ts - 10, ts - 10);
+            if (this.imageLoader) {
+                const tileIndex = this.state.getWallImage(w.x, w.y);
+                if (tileIndex !== undefined) {
+                    const image = this.imageLoader.getImage(tileIndex, 'obstacle');
+                    if (image) {
+                        this.ctx.drawImage(image, drawX, drawY, ts, ts);
+                        drawn = true;
+                    }
+                }
+            }
 
-            // High contrast border
-            this.ctx.strokeStyle = '#2c3e50';
-            this.ctx.lineWidth = 3;
-            this.ctx.strokeRect(x + 5, y + 5, ts - 10, ts - 10);
+            if (!drawn) {
+                this.ctx.fillStyle = GameConfig.COLORS.WALL;
+                this.ctx.fillRect(drawX + 5, drawY + 5, ts - 10, ts - 10);
 
-            // Stone texture details
-            this.ctx.strokeStyle = '#7f8c8d';
-            this.ctx.lineWidth = 2;
-            this.ctx.beginPath();
-            this.ctx.moveTo(x + 20, y + 20);
-            this.ctx.lineTo(x + 40, y + 40);
-            this.ctx.stroke();
+                // High contrast border
+                this.ctx.strokeStyle = '#2c3e50';
+                this.ctx.lineWidth = 3;
+                this.ctx.strokeRect(drawX + 5, drawY + 5, ts - 10, ts - 10);
+
+                // Stone texture details
+                this.ctx.strokeStyle = '#7f8c8d';
+                this.ctx.lineWidth = 2;
+                this.ctx.beginPath();
+                this.ctx.moveTo(drawX + 20, drawY + 20);
+                this.ctx.lineTo(drawX + 40, drawY + 40);
+                this.ctx.stroke();
+            }
         });
     }
 

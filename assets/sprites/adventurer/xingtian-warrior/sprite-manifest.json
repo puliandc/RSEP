@@ -1,34 +1,34 @@
 {
   "type": "adventurer",
-  "name": "xingtian-dancer",
+  "name": "xingtian-warrior",
   "displayName": "",
   "animations": {
     "idle": [
-      "idle_0.jpg",
-      "idle_1.jpg",
-      "idle_2.jpg",
-      "idle_3.jpg"
+      "idle_0.png",
+      "idle_1.png",
+      "idle_2.png",
+      "idle_3.png"
     ],
     "move": [
-      "move_0.jpg",
-      "move_1.jpg",
-      "move_2.jpg",
-      "move_3.jpg"
+      "move_0.png",
+      "move_1.png",
+      "move_2.png",
+      "move_3.png"
     ],
     "attack": [
-      "attack_0.jpg",
-      "attack_1.jpg",
-      "attack_2.jpg",
-      "attack_3.jpg"
+      "attack_0.png",
+      "attack_1.png",
+      "attack_2.png",
+      "attack_3.png"
     ],
     "hit": [
-      "hit_0.jpg",
-      "hit_1.jpg",
-      "hit_2.jpg",
-      "hit_3.jpg"
+      "hit_0.png",
+      "hit_1.png",
+      "hit_2.png",
+      "hit_3.png"
     ]
   },
   "frameWidth": 100,
   "frameHeight": 100,
-  "generatedAt": "2026-01-29T09:51:27.059Z"
+  "generatedAt": "2026-01-29T14:51:43.611Z"
 }
