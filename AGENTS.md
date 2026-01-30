@@ -540,6 +540,11 @@ wx.loadSubpackage({
 - **防御性发射**：`if (this.eventBus) { this.eventBus.emit(...) }`
 - **无集中化**：事件分散（回合逻辑发射，UI 发射等）
 
+### Git 提交规范
+- **语言**：必须使用**中文**编写提交信息 (Commit Message)。
+- **推送**：每次 `git commit` 后，必须紧接着执行 `git push` 将变更推送到远程仓库。
+- **流程**：`git add .` → `git commit -m "..."` → `git push`
+
 ---
 
 ## 常用命令
