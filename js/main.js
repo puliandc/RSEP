@@ -580,12 +580,13 @@ export default class Main {
         const cShowX = Math.floor((width - cShowW) / 2);
 
         const cSelY = ui.CLASS_SELECTION_Y;
-        const cIconSize = ui.CLASS_ICON_SIZE;
-        const cIconGap = ui.CLASS_ICON_GAP;
+        const cBtnW = ui.CLASS_BTN_WIDTH;
+        const cBtnH = ui.CLASS_BTN_HEIGHT;
+        const cBtnGap = ui.CLASS_BTN_GAP;
 
         const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
-        const totalIconW = classes.length * cIconSize + (classes.length - 1) * cIconGap;
-        const cIconStartX = Math.floor((width - totalIconW) / 2);
+        const totalBtnW = classes.length * cBtnW + (classes.length - 1) * cBtnGap;
+        const cBtnStartX = Math.floor((width - totalBtnW) / 2);
 
         const cConfirmY = ui.CLASS_CONFIRM_Y;
         const cConfirmW = 300;
@@ -601,10 +602,10 @@ export default class Main {
 
         classes.forEach((id, index) => {
             classRects.icons[id] = {
-                x: cIconStartX + index * (cIconSize + cIconGap),
+                x: cBtnStartX + index * (cBtnW + cBtnGap),
                 y: cSelY,
-                w: cIconSize,
-                h: cIconSize + 20 // Extra height for text
+                w: cBtnW,
+                h: cBtnH
             };
         });
 

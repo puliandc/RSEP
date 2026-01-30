@@ -764,8 +764,11 @@ export class Renderer {
         );
         showcasePanel.draw(this.ctx);
 
-        // Class Name
-        this.ctx.fillText(classData.name, showRect.x + showRect.w / 2, showRect.y + 50);
+        // Showcase Title (Prominent)
+        this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+        this.ctx.font = 'bold 44px "Songti SC", serif';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(classData.name, showRect.x + showRect.w / 2, showRect.y + 70);
 
         // 2a. Character Animation in Showcase
         this.drawShowcaseAnimation(showRect, currentClassId);
@@ -801,56 +804,27 @@ export class Renderer {
             this.ctx.fill();
         });
 
-        // 3. Selection Icons
+        // 3. Selection Buttons
         classes.forEach((id, idx) => {
             const rect = layoutMap.icons[id];
             const isSelected = idx === currentIdx;
 
-            // Icon Panel
-            const iconPanel = new PanelComponent(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h
-            );
-            iconPanel.draw(this.ctx);
-
-            // Icon Text (or Sprite)
-            const spriteId = CLASS_SPRITE_MAP[id];
-            let spriteDrawn = false;
-
-            if (this.state.spriteAnimationManager) {
-                const cache = this.state.spriteAnimationManager.spriteCache;
-                if (cache && cache.has(spriteId)) {
-                    const anims = cache.get(spriteId);
-                    if (anims && anims.has('idle')) {
-                        const frames = anims.get('idle');
-                        if (frames && frames.length > 0) {
-                            const img = frames[0];
-                            const sSize = rect.w * 0.8;
-                            const sx = rect.x + (rect.w - sSize) / 2;
-                            const sy = rect.y + 10;
-                            this.ctx.drawImage(img, sx, sy, sSize, sSize);
-                            spriteDrawn = true;
-                        }
-                    }
-                }
+            if (!this.uiComponents[`classBtn_${id}`]) {
+                this.uiComponents[`classBtn_${id}`] = new ButtonComponent({
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.w,
+                    height: rect.h,
+                    label: ClassData[id].name,
+                    enabled: true,
+                    primary: isSelected
+                });
+            } else {
+                this.uiComponents[`classBtn_${id}`].setLabel(ClassData[id].name);
+                this.uiComponents[`classBtn_${id}`].setPrimary(isSelected);
+                this.uiComponents[`classBtn_${id}`].rect = rect;
             }
-
-            if (!spriteDrawn) {
-                this.ctx.fillStyle = isSelected ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.TEXT_DIM;
-                this.ctx.font = isSelected ? 'bold 36px "Songti SC"' : '28px "Songti SC"';
-                this.ctx.textAlign = 'center';
-                this.ctx.textBaseline = 'middle';
-                this.ctx.fillText(ClassData[id].name[0], rect.x + rect.w / 2, rect.y + rect.h / 2);
-            }
-
-            // Name below (Full Name)
-            if (isSelected) {
-                this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-                this.ctx.font = '20px "Songti SC"';
-                this.ctx.fillText(ClassData[id].name, rect.x + rect.w / 2, rect.y + rect.h + 20);
-            }
+            this.uiComponents[`classBtn_${id}`].draw(this.ctx);
         });
 
         // 4. Confirm Button
@@ -1058,7 +1032,7 @@ export class Renderer {
         if (!spriteId || !this.state.spriteAnimationManager) return;
 
         // Initialize or Update Showcase Animation
-        if (this.lastShowcaseClass !== classId) {
+        if (this.lastShowcaseClass !== classId || !this.state.spriteAnimationManager.animations.has('showcase')) {
             this.lastShowcaseClass = classId;
             this.state.spriteAnimationManager.playAnimation('showcase', spriteId, 'idle', { loop: true });
         }

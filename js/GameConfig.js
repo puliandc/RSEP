@@ -41,9 +41,10 @@ export const GameConfig = {
         CLASS_SHOWCASE_HEIGHT: 600,
         CLASS_SHOWCASE_WIDTH: 500, // Central display width
 
-        CLASS_SELECTION_Y: 910,
-        CLASS_ICON_SIZE: 100, // 100x120 roughly
-        CLASS_ICON_GAP: 20,
+        CLASS_SELECTION_Y: 920,
+        CLASS_BTN_WIDTH: 150,
+        CLASS_BTN_HEIGHT: 60,
+        CLASS_BTN_GAP: 15,
 
         // Animation Toggle Buttons
         CLASS_ANIM_BTN_Y: 740,
