@@ -639,8 +639,8 @@ export class Renderer {
                     phase: this.state.phase
                 });
             } else {
-                const remaining = this.state.phase === 'adventurer' && (key === 'footwork' || key === 'subjugation') 
-                    ? this.state.turn[key + 'Remaining'] 
+                const remaining = this.state.phase === 'adventurer' && (key === 'footwork' || key === 'subjugation')
+                    ? this.state.turn[key + 'Remaining']
                     : 0;
                 this.uiComponents[key].updateValues(current, max, assignedCount, this.state.phase, remaining);
             }
@@ -765,20 +765,24 @@ export class Renderer {
         showcasePanel.draw(this.ctx);
 
         // Class Name
-        this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-        this.ctx.font = 'bold 48px "Songti SC", serif';
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.fillText(classData.name, showRect.x + showRect.w / 2, showRect.y + 60);
+        this.ctx.fillText(classData.name, showRect.x + showRect.w / 2, showRect.y + 50);
 
-        // Description
-        this.ctx.font = '24px "Songti SC", serif';
+        // 2a. Character Animation in Showcase
+        this.drawShowcaseAnimation(showRect, currentClassId);
+
+        // Description (Wrapped and Left Aligned)
+        this.ctx.font = '22px "Songti SC", serif';
         this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-        this.ctx.fillText(classData.desc, showRect.x + showRect.w / 2, showRect.y + 120);
+        this.ctx.textAlign = 'left';
+        this.ctx.textBaseline = 'top';
+        const descY = showRect.y + 400;
+        this.drawWrappedText(classData.desc, showRect.x + 40, descY, showRect.w - 80, 28);
 
         // Stats Preview - High Contrast
-        const statsY = showRect.y + 350;
+        const statsY = showRect.y + 520;
         const stats = classData.stats;
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
         this.ctx.font = 'bold 28px "Songti SC", serif';
         this.ctx.fillStyle = GameConfig.COLORS.TEXT;
         const statsText = `移:${stats.speed} 攻:${stats.attack} 防:${stats.defense} 程:${stats.range}`;
@@ -811,12 +815,35 @@ export class Renderer {
             );
             iconPanel.draw(this.ctx);
 
-            // Icon Text (First Char)
-            this.ctx.fillStyle = isSelected ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.TEXT_DIM;
-            this.ctx.font = isSelected ? 'bold 36px "Songti SC"' : '28px "Songti SC"';
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(ClassData[id].name[0], rect.x + rect.w / 2, rect.y + rect.h / 2);
+            // Icon Text (or Sprite)
+            const spriteId = CLASS_SPRITE_MAP[id];
+            let spriteDrawn = false;
+
+            if (this.state.spriteAnimationManager) {
+                const cache = this.state.spriteAnimationManager.spriteCache;
+                if (cache && cache.has(spriteId)) {
+                    const anims = cache.get(spriteId);
+                    if (anims && anims.has('idle')) {
+                        const frames = anims.get('idle');
+                        if (frames && frames.length > 0) {
+                            const img = frames[0];
+                            const sSize = rect.w * 0.8;
+                            const sx = rect.x + (rect.w - sSize) / 2;
+                            const sy = rect.y + 10;
+                            this.ctx.drawImage(img, sx, sy, sSize, sSize);
+                            spriteDrawn = true;
+                        }
+                    }
+                }
+            }
+
+            if (!spriteDrawn) {
+                this.ctx.fillStyle = isSelected ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.TEXT_DIM;
+                this.ctx.font = isSelected ? 'bold 36px "Songti SC"' : '28px "Songti SC"';
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(ClassData[id].name[0], rect.x + rect.w / 2, rect.y + rect.h / 2);
+            }
 
             // Name below (Full Name)
             if (isSelected) {
@@ -995,7 +1022,77 @@ export class Renderer {
         this.ctx.font = '24px "Songti SC", serif';
         this.ctx.textAlign = 'left';
         this.ctx.textBaseline = 'middle';
-        this.ctx.fillText(classData.desc, x, y);
+        // Draw skill description text (Wrapped)
+        this.ctx.fillStyle = GameConfig.COLORS.TEXT;
+        this.ctx.font = '20px "Songti SC", serif';
+        this.ctx.textAlign = 'left';
+        this.ctx.textBaseline = 'top';
+
+        const maxWidth = GameConfig.DESIGN_WIDTH - x - 20;
+        this.drawWrappedText(classData.desc, x, skillButtonRect.y, maxWidth, 24);
+    }
+
+    drawWrappedText(text, x, y, maxWidth, lineHeight) {
+        if (!text) return;
+        const words = text.split('');
+        let line = '';
+        let testY = y;
+
+        for (let n = 0; n < words.length; n++) {
+            let testLine = line + words[n];
+            let metrics = this.ctx.measureText(testLine);
+            let testWidth = metrics.width;
+            if (testWidth > maxWidth && n > 0) {
+                this.ctx.fillText(line, x, testY);
+                line = words[n];
+                testY += lineHeight;
+            } else {
+                line = testLine;
+            }
+        }
+        this.ctx.fillText(line, x, testY);
+    }
+
+    drawShowcaseAnimation(showRect, classId) {
+        const spriteId = CLASS_SPRITE_MAP[classId];
+        if (!spriteId || !this.state.spriteAnimationManager) return;
+
+        // Initialize or Update Showcase Animation
+        if (this.lastShowcaseClass !== classId) {
+            this.lastShowcaseClass = classId;
+            this.state.spriteAnimationManager.playAnimation('showcase', spriteId, 'idle', { loop: true });
+        }
+
+        // Randomly Trigger Actions
+        if (this.state.spriteAnimationManager) {
+            const animState = this.state.spriteAnimationManager.animations.get('showcase');
+            if (animState && animState.animationName === 'idle') {
+                if (Math.random() < 0.005) { // Small chance per frame to trigger action
+                    const action = Math.random() < 0.5 ? 'move' : 'attack';
+                    this.state.spriteAnimationManager.playAnimation('showcase', spriteId, action);
+                }
+            }
+        }
+
+        const cx = showRect.x + showRect.w / 2;
+        const cy = showRect.y + 240; // Position in upper half of showcase
+        const spriteSize = 250; // Larger for showcase
+
+        const drawX = Math.round(cx - spriteSize / 2);
+        const drawY = Math.round(cy - spriteSize / 2);
+
+        // Use a special key for showcase animation to avoid conflict with game entities
+        const frame = this.state.spriteAnimationManager.getCurrentFrame('showcase', drawX, drawY);
+
+        if (frame) {
+            this.ctx.drawImage(frame, drawX, drawY, spriteSize, spriteSize);
+        } else {
+            // Draw loading circle if sprite not ready
+            this.ctx.beginPath();
+            this.ctx.arc(cx, cy, 60, 0, Math.PI * 2);
+            this.ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+            this.ctx.fill();
+        }
     }
 
     drawReachableTiles() {

@@ -38,12 +38,18 @@ export const GameConfig = {
         // Class Selection specific
         CLASS_TITLE_Y: 80,
         CLASS_SHOWCASE_Y: 200,
-        CLASS_SHOWCASE_HEIGHT: 500,
-        CLASS_SHOWCASE_WIDTH: 400, // Central display width
+        CLASS_SHOWCASE_HEIGHT: 600,
+        CLASS_SHOWCASE_WIDTH: 500, // Central display width
 
         CLASS_SELECTION_Y: 910,
         CLASS_ICON_SIZE: 100, // 100x120 roughly
         CLASS_ICON_GAP: 20,
+
+        // Animation Toggle Buttons
+        CLASS_ANIM_BTN_Y: 740,
+        CLASS_ANIM_BTN_WIDTH: 100,
+        CLASS_ANIM_BTN_HEIGHT: 50,
+        CLASS_ANIM_BTN_GAP: 20,
 
         CLASS_CONFIRM_Y: 1110
     },

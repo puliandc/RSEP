@@ -773,7 +773,7 @@ export default class Main {
                 primary: true,
                 onClick: () => {
                     console.log('[Class Selection] Confirm button clicked');
-        const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
+                    const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
                     const currentIdx = this.gameState.ui.classSelectionIndex;
                     if (currentIdx >= 0 && currentIdx < classes.length) {
                         this.verifyAndSelectClass(classes[currentIdx]);
@@ -955,7 +955,7 @@ export default class Main {
         if (this.gameState.phase === 'class_selection') {
             const classLayout = layout.classSelection;
             if (classLayout) {
-                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
 
                 // 1. Check Icons
                 for (const [id, rect] of Object.entries(classLayout.icons)) {
@@ -1170,7 +1170,7 @@ export default class Main {
             const dx = x - this.gameState.ui.slideStartX;
             if (Math.abs(dx) > 50) {
                 // Swipe!
-                const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+                const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
                 let idx = this.gameState.ui.classSelectionIndex || 0;
 
                 if (dx > 0) { // Swipe Right -> Prev
@@ -1320,6 +1320,7 @@ export default class Main {
 
         return true;
     }
+
 
     endTurn() {
         if (this.gameState.phase !== 'adventurer') return;
