@@ -93,11 +93,31 @@ export class SpriteAnimationManager {
             const r = data[i];
             const g = data[i + 1];
             const b = data[i + 2];
+
+            // 计算像素亮度
+            const brightness = (r + g + b) / 3;
             const max = Math.max(r, g, b);
             const min = Math.min(r, g, b);
+            const delta = max - min;
 
-            if (max >= WHITE_KEY.minBrightness && (max - min) <= WHITE_KEY.maxDelta) {
-                data[i + 3] = 0;
+            // 如果是非常亮的灰色/白色
+            if (brightness > 200 && delta < 30) {
+                // 算法优化：根据接近纯白的程度计算透明度
+                // 255 -> 0 (透明), 200 -> 255 (不透明)
+                // 使用非线性映射增强边缘过渡
+                let alpha = 255;
+                if (brightness >= 250) {
+                    alpha = 0;
+                } else if (brightness > 200) {
+                    // 200-250 之间进行平滑过渡
+                    const normalized = (brightness - 200) / (250 - 200);
+                    alpha = Math.floor(255 * (1 - Math.pow(normalized, 1.5)));
+                }
+
+                // 只有比原来更透明才覆盖（防止破坏原有透明度）
+                if (alpha < data[i + 3]) {
+                    data[i + 3] = alpha;
+                }
             }
         }
 
