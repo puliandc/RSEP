@@ -1,4 +1,5 @@
 import { GameConfig } from './GameConfig.js';
+import { drawPixelPlaque } from './render/utils.js';
 
 export class ToastManager {
     constructor(eventBus = null) {
@@ -12,26 +13,24 @@ export class ToastManager {
         }
 
         this.CONFIG = {
-            DURATION: 1500,
-            FADE_IN: 200,
+            DURATION: 1300,
+            FADE_IN: 130,
             FADE_OUT: 200,
-            Y_POS: 350
+            Y_POS: 146
         };
     }
 
+    clear() {
+        this.activeToast = null;
+        this.queue = [];
+    }
+
     show(message, type = 'info') {
-        const toast = {
+        this.activeToast = {
             message,
             type,
             timestamp: Date.now()
         };
-
-        // If something is showing, queue it (or replace if generic?).
-        // Let's replace simple queue logic: Immediate override if priority?
-        // Proposal says "Queue: Max 1 displayed, new replaces old".
-
-        // Simply overwrite active toast for instant feedback
-        this.activeToast = toast;
         this.animationStartTime = Date.now();
     }
 
@@ -50,69 +49,75 @@ export class ToastManager {
         let opacity = 1;
         let yOffset = 0;
 
-        // Fade In
         if (elapsed < this.CONFIG.FADE_IN) {
             opacity = elapsed / this.CONFIG.FADE_IN;
-            yOffset = -20 * (1 - opacity); // Slide down
-        }
-        // Fade Out
-        else if (elapsed > this.CONFIG.FADE_IN + this.CONFIG.DURATION) {
+            yOffset = -10 * (1 - opacity);
+        } else if (elapsed > this.CONFIG.FADE_IN + this.CONFIG.DURATION) {
             const fadeElapsed = elapsed - (this.CONFIG.FADE_IN + this.CONFIG.DURATION);
             opacity = 1 - (fadeElapsed / this.CONFIG.FADE_OUT);
-            yOffset = -10 * (fadeElapsed / this.CONFIG.FADE_OUT); // Slide up slightly
+            yOffset = -6 * (fadeElapsed / this.CONFIG.FADE_OUT);
         }
 
         if (opacity <= 0) return;
 
         const { message, type } = this.activeToast;
-        const x = GameConfig.DESIGN_WIDTH / 2;
-        const y = this.CONFIG.Y_POS + yOffset;
+        const x = Math.round(GameConfig.DESIGN_WIDTH / 2);
+        const y = Math.round(this.CONFIG.Y_POS + yOffset);
 
         ctx.save();
         ctx.globalAlpha = opacity;
 
-        // Determine colors based on type
         let borderColor = GameConfig.COLORS.UI_BORDER;
-        if (type === 'error') borderColor = GameConfig.COLORS.TOAST_ERROR;
-        if (type === 'warning') borderColor = GameConfig.COLORS.TOAST_WARNING;
-        if (type === 'success') borderColor = GameConfig.COLORS.TOAST_SUCCESS;
-        if (type === 'special') borderColor = GameConfig.COLORS.TOAST_SPECIAL;
+        let tagText = '卷宗';
+        if (type === 'error') {
+            borderColor = GameConfig.COLORS.TOAST_ERROR;
+            tagText = '受阻';
+        } else if (type === 'warning') {
+            borderColor = GameConfig.COLORS.TOAST_WARNING;
+            tagText = '警示';
+        } else if (type === 'success') {
+            borderColor = GameConfig.COLORS.TOAST_SUCCESS;
+            tagText = '破阵';
+        } else if (type === 'special') {
+            borderColor = GameConfig.COLORS.TOAST_SPECIAL;
+            tagText = '秘术';
+        }
 
-        ctx.font = 'bold 28px "Songti SC", serif';
-        const textMetrics = ctx.measureText(message);
-        const paddingX = 40;
-        const paddingY = 20;
-        const w = textMetrics.width + paddingX * 2;
-        const h = 28 + paddingY * 2; // Approx text height 28
+        const w = GameConfig.DESIGN_WIDTH - GameConfig.UI.MARGIN * 2;
+        const h = 46;
+        const rx = Math.round(x - w / 2);
+        const ry = Math.round(y - h / 2);
 
-        // Draw Bg - 使用兼容方式绘制圆角矩形
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-        ctx.beginPath();
-        const r = 12;
-        const rx = x - w / 2;
-        const ry = y - h / 2;
-        // 绘制圆角矩形
-        ctx.moveTo(rx + r, ry);
-        ctx.lineTo(rx + w - r, ry);
-        ctx.quadraticCurveTo(rx + w, ry, rx + w, ry + r);
-        ctx.lineTo(rx + w, ry + h - r);
-        ctx.quadraticCurveTo(rx + w, ry + h, rx + w - r, ry + h);
-        ctx.lineTo(rx + r, ry + h);
-        ctx.quadraticCurveTo(rx, ry + h, rx, ry + h - r);
-        ctx.lineTo(rx, ry + r);
-        ctx.quadraticCurveTo(rx, ry, rx + r, ry);
-        ctx.fill();
+        drawPixelPlaque(ctx, rx, ry, w, h, {
+            bg: '#161220',
+            border: borderColor,
+            innerBorder: 'rgba(255, 240, 200, 0.14)',
+            cut: 5,
+            borderWidth: 2,
+            shadowOffset: 3,
+            cornerStuds: false
+        });
 
-        // Draw Border
-        ctx.strokeStyle = borderColor;
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        // Draw Text
-        ctx.fillStyle = '#ffffff';
+        // Tag pill on left
+        ctx.fillStyle = borderColor;
+        ctx.fillRect(rx + 10, ry + 8, 52, h - 16);
+        ctx.fillStyle = '#14101c';
+        ctx.font = `bold 14px ${GameConfig.FONTS.UI}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(message, x, y);
+        ctx.fillText(tagText, rx + 36, y);
+
+        // Centered message in remaining width
+        ctx.fillStyle = GameConfig.COLORS.TEXT;
+        ctx.font = `bold 18px ${GameConfig.FONTS.UI}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(message, rx + 66 + (w - 86) / 2, y);
+
+        // Right accent diamond
+        ctx.fillStyle = borderColor;
+        ctx.font = `14px ${GameConfig.FONTS.SERIF}`;
+        ctx.fillText('◆', rx + w - 18, y);
 
         ctx.restore();
     }

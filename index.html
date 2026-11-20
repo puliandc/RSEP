@@ -3,56 +3,350 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>独卡地下城 - 原型</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0d0a12">
+    <title>画中诡事录 · 东方志怪骰驱战棋</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23b52b21'/%3E%3Crect x='5' y='5' width='54' height='54' fill='none' stroke='%23f5ead0' stroke-width='3'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23f5ead0' font-family='serif' font-weight='bold'%3E%E7%94%BB%3C/text%3E%3C/svg%3E">
     <style>
+        :root {
+            --bg-lacquer: #0b0910;
+            --bg-ink: #15111e;
+            --gold: #dfb15b;
+            --gold-bright: #f7ca59;
+            --gold-dim: rgba(223, 177, 91, 0.28);
+            --cinnabar: #c93b2b;
+            --parchment: #efe3c8;
+            --text-main: #f4ecd8;
+            --text-dim: #a89f91;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html,
         body {
             margin: 0;
-            padding: 20px;
-            overflow: auto;
-            background: #333;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: var(--bg-lacquer);
+            background-image:
+                radial-gradient(circle at 50% 42%, rgba(72, 46, 36, 0.28) 0%, rgba(18, 14, 26, 0.88) 56%, #08060c 100%),
+                repeating-linear-gradient(0deg, rgba(223, 177, 91, 0.025) 0px, rgba(223, 177, 91, 0.025) 1px, transparent 1px, transparent 32px),
+                repeating-linear-gradient(90deg, rgba(223, 177, 91, 0.02) 0px, rgba(223, 177, 91, 0.02) 1px, transparent 1px, transparent 32px);
+            color: var(--text-main);
+            font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        }
+
+        .app-sanctum {
+            width: 100%;
+            height: 100dvh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 28px;
+            padding: 12px;
+        }
+
+        /* 中央主画轴舞台 */
+        .scroll-stage-wrap {
+            position: relative;
+            height: min(96dvh, 1120px);
+            aspect-ratio: 750 / 1334;
+            max-width: 96vw;
+            background: #121017;
+            border: 2px solid var(--gold);
+            outline: 1px solid rgba(201, 59, 43, 0.45);
+            outline-offset: 4px;
+            box-shadow:
+                0 24px 68px rgba(0, 0, 0, 0.85),
+                0 0 42px rgba(223, 177, 91, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
         }
 
         #gameCanvas {
             display: block;
-            margin: 0 auto 20px;
-            background: #fff;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
         }
 
-        #pencilCanvas {
+        /* 桌面宽屏伴随古卷侧栏 */
+        .side-scroll {
+            width: 256px;
+            max-height: min(88dvh, 820px);
+            background: linear-gradient(180deg, rgba(27, 22, 38, 0.92) 0%, rgba(18, 15, 26, 0.95) 100%);
+            border: 1px solid var(--gold-dim);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+            padding: 20px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            position: relative;
+        }
+
+        .side-scroll::before,
+        .side-scroll::after {
+            content: "";
+            position: absolute;
+            left: -6px;
+            right: -6px;
+            height: 6px;
+            background: linear-gradient(90deg, var(--gold) 0%, #4a2e1b 12%, #3a2214 88%, var(--gold) 100%);
+            border: 1px solid rgba(223, 177, 91, 0.5);
+        }
+
+        .side-scroll::before {
+            top: -4px;
+        }
+
+        .side-scroll::after {
+            bottom: -4px;
+        }
+
+        .scroll-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(223, 177, 91, 0.22);
+        }
+
+        .cinnabar-seal {
+            width: 30px;
+            height: 30px;
+            background: var(--cinnabar);
+            color: #fff6e8;
+            font-family: "STKaiti", "Kaiti SC", "KaiTi", serif;
+            font-weight: bold;
+            font-size: 17px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #ff9d8f;
+            flex-shrink: 0;
+        }
+
+        .scroll-title {
+            font-family: "STKaiti", "Kaiti SC", "KaiTi", "Songti SC", serif;
+            font-size: 20px;
+            font-weight: bold;
+            color: var(--gold);
+            letter-spacing: 2px;
+        }
+
+        .lore-quote {
+            margin: 0;
+            font-family: "Songti SC", "STSong", serif;
+            font-size: 13px;
+            line-height: 1.7;
+            color: var(--parchment);
+            opacity: 0.9;
+        }
+
+        .rule-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .rule-card {
+            background: rgba(14, 11, 20, 0.65);
+            border-left: 3px solid var(--gold);
+            padding: 8px 10px;
+            font-size: 12.5px;
+            line-height: 1.55;
+            color: var(--text-dim);
+        }
+
+        .rule-card strong {
+            color: var(--text-main);
             display: block;
-            margin: 20px auto;
-            background: #fff;
-            border: 2px solid #666;
+            margin-bottom: 2px;
+            font-size: 13px;
         }
 
-        .canvas-container {
-            margin: 20px 0;
-            text-align: center;
+        .rule-card.cyan { border-left-color: #29c7b8; }
+        .rule-card.red { border-left-color: #e55344; }
+        .rule-card.blue { border-left-color: #4a9ee8; }
+        .rule-card.purple { border-left-color: #b06be3; }
+
+        .hotkey-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
         }
 
-        h2 {
-            color: #fff;
-            text-align: center;
-            margin: 10px 0;
+        .hotkey-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(34, 28, 48, 0.85);
+            border: 1px solid rgba(223, 177, 91, 0.25);
+            color: var(--text-main);
+            padding: 7px 10px;
+            font-size: 12.5px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+            text-align: left;
+        }
+
+        .hotkey-btn:hover {
+            border-color: var(--gold-bright);
+            background: rgba(54, 43, 74, 0.95);
+        }
+
+        .hotkey-btn:active {
+            transform: translateY(1px);
+        }
+
+        .kbd {
+            font-family: "Menlo", "Monaco", "Consolas", monospace;
+            font-size: 11px;
+            font-weight: bold;
+            color: var(--gold-bright);
+            background: rgba(12, 9, 18, 0.85);
+            border: 1px solid rgba(223, 177, 91, 0.4);
+            padding: 2px 6px;
+        }
+
+        .side-footer {
+            margin-top: auto;
+            padding-top: 10px;
+            border-top: 1px solid rgba(223, 177, 91, 0.16);
+            font-size: 11.5px;
+            color: var(--text-dim);
+            line-height: 1.5;
+        }
+
+        @media (max-width: 1120px) {
+            .side-scroll {
+                display: none;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .app-sanctum {
+                padding: 0;
+                gap: 0;
+            }
+
+            .scroll-stage-wrap {
+                width: 100vw;
+                height: 100dvh;
+                max-width: none;
+                aspect-ratio: auto;
+                border: none;
+                outline: none;
+                box-shadow: none;
+            }
         }
     </style>
 </head>
 
 <body>
-    <div class="canvas-container">
-        <h2>游戏画布</h2>
-        <canvas id="gameCanvas"></canvas>
-    </div>
+    <main class="app-sanctum">
+        <aside class="side-scroll" aria-label="破阵心法">
+            <div class="scroll-header">
+                <span class="cinnabar-seal">卷</span>
+                <span class="scroll-title">破阵四诀</span>
+            </div>
+            <p class="lore-quote">「丹青寸尺困百鬼，三枚骨骰演化四象玄机。洞悉攻防整除之理，方能无伤出画。」</p>
+            <div class="rule-list">
+                <div class="rule-card cyan">
+                    <strong>轻功走位（碧青）</strong>
+                    直行耗 2 点，斜行耗 3 点。点击青色高亮格即可自动寻路穿行。
+                </div>
+                <div class="rule-card red">
+                    <strong>降伏诛邪（朱红）</strong>
+                    每次造成 1 点伤害需消耗等同妖物【防】值的降伏点，无遮挡且在射程内即可连斩。
+                </div>
+                <div class="rule-card blue">
+                    <strong>护体金钟（石青）</strong>
+                    受击伤血 = 向下取整（命中妖物总攻 ÷ 我方护体）。护体高于敌总攻即可金钟免伤！
+                </div>
+                <div class="rule-card purple">
+                    <strong>破封入祠（紫电）</strong>
+                    清剿场上全部妖邪后出口封印立解，踏入阶梯可回春满血或永久精进四维。
+                </div>
+            </div>
+            <div class="side-footer">
+                小贴士：在配骰阶段直接点击棋盘上的妖物，可提前检视其射程覆盖与破防消耗。
+            </div>
+        </aside>
 
-    <div class="canvas-container">
-        <h2>Pencil 画布</h2>
-        <canvas id="pencilCanvas" width="800" height="600"></canvas>
-    </div>
+        <section class="scroll-stage-wrap" id="scrollStage">
+            <canvas id="gameCanvas"></canvas>
+        </section>
+
+        <aside class="side-scroll" aria-label="键鼠捷径">
+            <div class="scroll-header">
+                <span class="cinnabar-seal">诀</span>
+                <span class="scroll-title">御剑捷径</span>
+            </div>
+            <div class="hotkey-grid">
+                <button type="button" class="hotkey-btn" data-key="a">
+                    <span>智能一键配骰</span>
+                    <span class="kbd">A</span>
+                </button>
+                <button type="button" class="hotkey-btn" data-key="f">
+                    <span>施展门派秘术</span>
+                    <span class="kbd">F</span>
+                </button>
+                <button type="button" class="hotkey-btn" data-key=" ">
+                    <span>拔剑破阵 / 结束回合</span>
+                    <span class="kbd">Space</span>
+                </button>
+                <button type="button" class="hotkey-btn" data-key="h">
+                    <span>展阅秘典与百鬼图鉴</span>
+                    <span class="kbd">H</span>
+                </button>
+                <button type="button" class="hotkey-btn" data-key="m">
+                    <span>切换国风古琴雅乐</span>
+                    <span class="kbd">M</span>
+                </button>
+            </div>
+            <div class="rule-list">
+                <div class="rule-card">
+                    <strong>数字与槽位速配</strong>
+                    按 <b>1 / 2 / 3</b> 择选骨骰，按 <b>Q / W / E / R</b> 置入轻功、降伏、护体、射程槽；亦支持鼠标拖拽互换。
+                </div>
+                <div class="rule-card">
+                    <strong>八方步法</strong>
+                    鼠标悬停可预览寻路轨迹，点击任意可达格自动行进，或用 <b>WASD / 方向键</b> 单步微操。
+                </div>
+            </div>
+            <div class="side-footer">
+                《画中诡事录》Web 完整珍藏版 · 四大门派 × 十二重丹青诡境
+            </div>
+        </aside>
+    </main>
 
     <script type="module">
         import Main from './js/main.js';
-        new Main();
+        const game = new Main();
+
+        document.querySelectorAll('.hotkey-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-key');
+                if (game && typeof game.handleKeyDown === 'function' && key) {
+                    game.handleKeyDown({
+                        key,
+                        preventDefault() { }
+                    });
+                }
+            });
+        });
     </script>
 </body>
 

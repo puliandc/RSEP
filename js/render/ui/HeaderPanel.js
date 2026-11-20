@@ -1,259 +1,155 @@
-/**
- * HeaderPanel.js - 头部信息面板组件
- *
- * 显示游戏状态信息，包括：
- * - 当前关卡数
- * - 玩家 HP（低 HP 时显示警告色）
- * - 阶段指示器（骰子/剑/恶魔图标，指示当前游戏阶段）
- *
- * @class HeaderPanel
- * @extends Component
- */
-
 import Component from '../Component.js';
 import { GameConfig } from '../../GameConfig.js';
-import { drawPanel } from '../utils.js';
+import { drawPixelPlaque, drawCinnabarSeal, drawPixelHeart } from '../utils.js';
 
 class HeaderPanel extends Component {
-    /**
-     * 创建一个新的 HeaderPanel 实例
-     *
-     * @constructor
-     * @param {Object} bounds - 组件的边界信息
-     * @param {number} bounds.x - 组件左上角的 X 坐标（虚拟坐标）
-     * @param {number} bounds.y - 组件左上角的 Y 坐标（虚拟坐标）
-     * @param {number} bounds.width - 组件的宽度
-     * @param {number} bounds.height - 组件的高度
-     * @param {Object} params - 头部面板参数
-     * @param {number} params.levelIndex - 当前关卡索引（1-based）
-     * @param {number} params.playerHp - 玩家当前 HP
-     * @param {number} params.maxHp - 玩家最大 HP
-     * @param {string} params.phase - 当前游戏阶段（rolling, energy, adventurer, monster_move, monster_attack）
-     */
-    constructor({ x, y, width, height }, { levelIndex, playerHp, maxHp, phase }) {
+    constructor({ x, y, width, height }, { levelIndex, levelName, playerHp, maxHp, phase, isBoss }) {
         super({ x, y, width, height });
-
-        /**
-         * 当前关卡索引（1-based）
-         * @type {number}
-         */
         this.levelIndex = levelIndex || 1;
-
-        /**
-         * 玩家当前 HP
-         * @type {number}
-         */
-        this.playerHp = playerHp || maxHp;
-
-        /**
-         * 玩家最大 HP
-         * @type {number}
-         */
+        this.levelName = levelName || '初入江湖';
+        this.playerHp = playerHp !== undefined ? playerHp : (maxHp || 6);
         this.maxHp = maxHp || 6;
-
-        /**
-         * 当前游戏阶段
-         * @type {string}
-         */
         this.phase = phase || 'rolling';
+        this.isBoss = Boolean(isBoss);
     }
 
-    /**
-     * 绘制头部面板
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     */
     draw(ctx) {
-        if (!this.visible) {
-            return;
+        if (!this.visible) return;
+
+        const rx = Math.round(this.x);
+        const ry = Math.round(this.y);
+        const rw = Math.round(this.width);
+        const rh = Math.round(this.height);
+
+        drawPixelPlaque(ctx, rx, ry, rw, rh, {
+            bg: GameConfig.COLORS.UI_PANEL,
+            border: this.isBoss ? GameConfig.COLORS.CINNABAR_LIGHT : GameConfig.COLORS.UI_BORDER,
+            innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
+            cut: 8,
+            borderWidth: 3,
+            shadowOffset: 4
+        });
+
+        this.drawChapterAndHp(ctx, rx, ry, rw, rh);
+        this.drawPhaseIndicator(ctx, rx, ry, rw, rh);
+    }
+
+    drawChapterAndHp(ctx, rx, ry, rw, rh) {
+        // 朱砂卷印
+        const sealChar = this.isBoss ? '首' : '卷';
+        drawCinnabarSeal(ctx, rx + 14, ry + 14, 40, sealChar, this.isBoss ? '#c93b2b' : '#8e2a22');
+
+        // 关卡名称
+        ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+        ctx.font = `bold 24px ${GameConfig.FONTS.TITLE}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const chapterLabel = `第${this.levelIndex}层 · ${this.levelName}`;
+        ctx.fillText(chapterLabel, rx + 64, ry + 32);
+
+        // 道行心形血槽（彻底修复原版未调用 drawHp 的缺陷）
+        const hpY = ry + 72;
+        ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
+        ctx.font = `bold 16px ${GameConfig.FONTS.UI}`;
+        ctx.fillText('道行', rx + 16, hpY);
+
+        const isDanger = this.playerHp <= 2;
+        const pulse = isDanger ? (0.75 + 0.25 * Math.sin(Date.now() / 160)) : 1;
+        const heartColor = isDanger ? '#ff3b30' : '#e55344';
+
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        for (let i = 0; i < this.maxHp; i++) {
+            const hx = rx + 72 + i * 26;
+            drawPixelHeart(ctx, hx, hpY, 3, i < this.playerHp, heartColor);
         }
+        ctx.restore();
 
-        // 绘制面板背景
-        drawPanel(ctx, this.x, this.y, this.width, this.height);
-
-        // 绘制关卡数
-        this.drawLevel(ctx);
-
-        // 绘制阶段指示器
-        this.drawPhaseIndicator(ctx);
+        ctx.fillStyle = isDanger ? GameConfig.COLORS.DANGER : GameConfig.COLORS.TEXT;
+        ctx.font = `bold 18px ${GameConfig.FONTS.NUM}`;
+        ctx.fillText(`${this.playerHp}/${this.maxHp}`, rx + 74 + this.maxHp * 26, hpY + 1);
     }
 
-    /**
-     * 绘制关卡数
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @private
-     */
-    drawLevel(ctx) {
-        const x = Math.round(this.x + 30);
-        const y = Math.round(this.y + this.height / 2);
-
-        ctx.fillStyle = GameConfig.COLORS.TEXT;
-        ctx.font = 'bold 20px "Songti SC"';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`${GameConfig.TEXT.LEVEL}: ${this.levelIndex}`, x, y);
-    }
-
-    /**
-     * 绘制 HP 显示
-     *
-     * 如果 HP 低于 30%，使用 DANGER 颜色显示警告
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @private
-     */
-    drawHp(ctx) {
-        const x = Math.round(this.x + 30);
-        const y = Math.round(this.y + this.height / 2 + 30);
-
-        // 检查 HP 是否低于 30%
-        const hpRatio = this.playerHp / this.maxHp;
-        const isLowHp = hpRatio < 0.3;
-
-        ctx.fillStyle = isLowHp ? GameConfig.COLORS.DANGER : GameConfig.COLORS.TEXT;
-        ctx.font = 'bold 20px "Songti SC"';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`${GameConfig.TEXT.HP}: ${this.playerHp}/${this.maxHp}`, x, y);
-    }
-
-    /**
-     * 绘制阶段指示器
-     *
-     * 阶段指示器包含三个图标：
-     * - 骰子图标：代表 rolling 和 energy 阶段
-     * - 剑图标：代表 adventurer 阶段
-     * - 恶魔图标：代表 monster_move 和 monster_attack 阶段
-     *
-     * 当前阶段图标会高亮显示（PRIMARY 颜色，带发光效果），
-     * 其他阶段显示为灰色。三个图标之间有连接线。
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @private
-     */
-    drawPhaseIndicator(ctx) {
+    drawPhaseIndicator(ctx, rx, ry, rw, rh) {
         const phases = [
-            { id: 'dice', phases: ['rolling', 'energy'] },
-            { id: 'sword', phases: ['adventurer'] },
-            { id: 'demon', phases: ['monster_move', 'monster_attack'] }
+            { id: 'dice', label: '配骰', phases: ['rolling', 'energy'] },
+            { id: 'sword', label: '破阵', phases: ['adventurer'] },
+            { id: 'demon', label: '妖袭', phases: ['monster_move', 'monster_attack'] }
         ];
 
-        const cx = Math.round(this.x + this.width - 150); // Right side of header
-        const cy = Math.round(this.y + this.height / 2);
-        const spacing = 60;
+        // 置于顶栏中部黄金留白区（避开左侧标题血槽与右侧 [音][典][归] 按钮）
+        const spacing = 54;
+        const cx = rx + Math.round(rw * 0.605);
+        const cy = ry + 39;
 
-        // 绘制连接线
+        ctx.strokeStyle = GameConfig.COLORS.UI_BORDER_SUB;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx - spacing, cy);
         ctx.lineTo(cx + spacing, cy);
-        ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
-        ctx.lineWidth = 2;
         ctx.stroke();
 
-        // 绘制每个阶段的图标
         phases.forEach((p, index) => {
-            const x = cx + (index - 1) * spacing;
+            const px = Math.round(cx + (index - 1) * spacing);
             const isActive = p.phases.includes(this.phase);
+            const box = isActive ? 32 : 26;
+            const half = Math.floor(box / 2);
 
-            // 绘制节点圆形背景
-            ctx.beginPath();
-            ctx.arc(x, cy, 20, 0, Math.PI * 2);
-            ctx.fillStyle = isActive ? GameConfig.COLORS.PRIMARY : '#34495e';
-
-            // 活跃阶段添加发光效果
             if (isActive) {
-                ctx.shadowColor = GameConfig.COLORS.PRIMARY;
-                ctx.shadowBlur = 10;
-            } else {
-                ctx.shadowBlur = 0;
+                ctx.fillStyle = 'rgba(247, 202, 89, 0.22)';
+                ctx.fillRect(px - half - 4, cy - half - 4, box + 8, box + 8);
             }
 
-            ctx.fill();
+            ctx.fillStyle = isActive ? GameConfig.COLORS.PRIMARY : '#272133';
+            ctx.fillRect(px - half, cy - half, box, box);
+
+            ctx.strokeStyle = isActive ? '#fff8e1' : GameConfig.COLORS.UI_BORDER_SUB;
             ctx.lineWidth = 2;
-            ctx.strokeStyle = isActive ? '#fff' : GameConfig.COLORS.UI_BORDER;
-            ctx.stroke();
-            ctx.shadowBlur = 0; // Reset shadow
+            ctx.strokeRect(px - half, cy - half, box, box);
 
-            // 绘制图标
-            ctx.fillStyle = isActive ? '#1a1a2e' : '#7f8c8d';
-
-            // 根据阶段类型绘制不同图标
             if (p.id === 'dice') {
-                // 骰子图标
-                this.drawDiceIcon(ctx, x, cy, isActive);
+                this.drawDiceIcon(ctx, px, cy, isActive);
             } else if (p.id === 'sword') {
-                // 剑图标
-                this.drawSwordIcon(ctx, x, cy, isActive);
-            } else if (p.id === 'demon') {
-                // 恶魔图标
-                this.drawDemonIcon(ctx, x, cy, isActive);
+                this.drawSwordIcon(ctx, px, cy, isActive);
+            } else {
+                this.drawDemonIcon(ctx, px, cy, isActive);
             }
+
+            ctx.fillStyle = isActive ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.TEXT_DIM;
+            ctx.font = `bold 13px ${GameConfig.FONTS.UI}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillText(p.label, px, cy + 20);
         });
     }
 
-    /**
-     * 绘制骰子图标
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @param {number} x - 图标中心 X 坐标
-     * @param {number} y - 图标中心 Y 坐标
-     * @param {boolean} isActive - 是否为活跃阶段
-     * @private
-     */
     drawDiceIcon(ctx, x, y, isActive) {
-        const s = 14;
+        const s = 12;
+        ctx.fillStyle = isActive ? '#1b1410' : '#8c8275';
         ctx.fillRect(x - s / 2, y - s / 2, s, s);
-        ctx.fillStyle = isActive ? '#fff' : '#2c3e50';
-        ctx.beginPath();
-        ctx.arc(x, y, 2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillStyle = isActive ? '#e55344' : '#272133';
+        ctx.fillRect(x - 2, y - 2, 4, 4);
     }
 
-    /**
-     * 绘制剑图标
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @param {number} x - 图标中心 X 坐标
-     * @param {number} y - 图标中心 Y 坐标
-     * @param {boolean} isActive - 是否为活跃阶段
-     * @private
-     */
     drawSwordIcon(ctx, x, y, isActive) {
-        ctx.strokeStyle = isActive ? '#1a1a2e' : '#7f8c8d';
+        ctx.strokeStyle = isActive ? '#1b1410' : '#8c8275';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(x - 6, y + 6);
         ctx.lineTo(x + 6, y - 6);
-        ctx.moveTo(x - 3, y + 3); // Crossguard
-        ctx.lineTo(x + 1, y + 7); // Crossguard
+        ctx.moveTo(x - 4, y + 1);
+        ctx.lineTo(x + 2, y + 7);
         ctx.stroke();
     }
 
-    /**
-     * 绘制恶魔图标
-     *
-     * @param {CanvasRenderingContext2D} ctx - Canvas 2D 渲染上下文
-     * @param {number} x - 图标中心 X 坐标
-     * @param {number} y - 图标中心 Y 坐标
-     * @param {boolean} isActive - 是否为活跃阶段
-     * @private
-     */
     drawDemonIcon(ctx, x, y, isActive) {
-        // 绘制恶魔头部
-        ctx.beginPath();
-        ctx.arc(x, y + 2, 6, 0, Math.PI * 2);
-        ctx.fill();
-
-        // 绘制恶魔角
-        ctx.beginPath();
-        ctx.moveTo(x - 4, y - 2);
-        ctx.lineTo(x - 8, y - 8);
-        ctx.moveTo(x + 4, y - 2);
-        ctx.lineTo(x + 8, y - 8);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = isActive ? '#1a1a2e' : '#7f8c8d';
-        ctx.stroke();
+        ctx.fillStyle = isActive ? '#1b1410' : '#8c8275';
+        ctx.fillRect(x - 5, y - 3, 10, 9);
+        ctx.fillRect(x - 8, y - 7, 3, 5);
+        ctx.fillRect(x + 5, y - 7, 3, 5);
+        ctx.fillStyle = isActive ? '#e55344' : '#272133';
+        ctx.fillRect(x - 3, y, 2, 2);
+        ctx.fillRect(x + 1, y, 2, 2);
     }
 }
 

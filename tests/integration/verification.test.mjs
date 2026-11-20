@@ -178,9 +178,9 @@ describe('Verification Test', () => {
             turnSystem.beginAdventurerPhase();
         });
 
-        test('should cycle back to rolling after end turn', () => {
+        test('should cycle back to rolling (or game_over if lethal roll) after end turn', () => {
             turnSystem.executeEndTurn();
-            expect(state.phase).toBe('rolling');
+            expect(['rolling', 'game_over']).toContain(state.phase);
         });
     });
 });

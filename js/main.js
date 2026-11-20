@@ -8,10 +8,9 @@ import { ToastManager } from './ToastManager.js';
 import { AnimationManager } from './AnimationManager.js';
 import { ClassData } from './ClassSystem.js';
 import { EventBus } from './core/EventBus.js';
-import { EventTypes } from './core/EventTypes.js';
 import { ImageLoader } from './ImageLoader.js';
 import { SpriteAnimationManager } from './SpriteAnimationManager.js';
-import Component from './render/Component.js';
+import { AudioManager } from './AudioManager.js';
 import DieComponent from './render/ui/DieComponent.js';
 import ButtonComponent from './render/ui/ButtonComponent.js';
 import SlotComponent from './render/ui/SlotComponent.js';
@@ -29,13 +28,37 @@ const TILE_CACHE_KEYS = {
 const SINGLE_IMAGE_KEYS = {
     exit: 'exit'
 };
-const PLAYER_MOVE_DURATION = 260;
+const UI_IMAGE_MANIFEST = {
+    title_scroll: 'assets/ui/title_scroll.jpg',
+    portrait_swordMaster: 'assets/ui/portrait_swordMaster.jpg',
+    portrait_xingtianWarrior: 'assets/ui/portrait_xingtianWarrior.jpg',
+    portrait_maoshanDaoist: 'assets/ui/portrait_maoshanDaoist.jpg',
+    portrait_geomancer: 'assets/ui/portrait_geomancer.jpg',
+    banner_victory: 'assets/ui/banner_victory.jpg',
+    banner_gameover: 'assets/ui/banner_gameover.jpg',
+    banner_shrine: 'assets/ui/banner_shrine.jpg'
+};
+const CLASS_ORDER = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
+const CLASS_SPRITE_MAP = {
+    swordMaster: 'sword-master',
+    xingtianWarrior: 'xingtian-warrior',
+    maoshanDaoist: 'maoshan-daoist',
+    geomancer: 'geomancer'
+};
+const MONSTER_SPRITE_MAP = {
+    giantScorpion: 'giant-scorpion',
+    flyingHead: 'flying-head',
+    mandrill: 'mandrill',
+    dragon: 'dragon'
+};
+const PLAYER_STEP_DURATION = 145;
+const RECORD_STORAGE_KEY = 'rsep_best_record_v1';
 
 export default class Main {
     constructor() {
         /**
          * 环境适配：优先使用 wx.createCanvas (微信小游戏)
-         * 否则使用 document.getElementById (浏览器)
+         * 否则使用浏览器高精度 DPR 画布与响应式画轴舞台
          */
         this.canvas = null;
         this.isWeChatGame = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
@@ -49,44 +72,42 @@ export default class Main {
 
             this.canvas.width = Math.floor(this.logicalWidth * this.dpr);
             this.canvas.height = Math.floor(this.logicalHeight * this.dpr);
-
-            console.log(`[微信环境] 逻辑尺寸: ${this.logicalWidth}x${this.logicalHeight}, DPR: ${this.dpr}, 物理尺寸: ${this.canvas.width}x${this.canvas.height}`);
         } else {
-            // 浏览器环境
             this.canvas = document.getElementById('gameCanvas');
             if (!this.canvas) {
                 this.canvas = document.createElement('canvas');
                 this.canvas.id = 'gameCanvas';
                 document.body.appendChild(this.canvas);
             }
-            this.logicalWidth = window.innerWidth;
-            this.logicalHeight = window.innerHeight;
-            this.dpr = window.devicePixelRatio || 1;
-
-            this.canvas.width = this.logicalWidth;
-            this.canvas.height = this.logicalHeight;
-            console.log(`[浏览器环境] 尺寸: ${this.canvas.width}x${this.canvas.height}`);
-        }
-
-        // 获取pencil画布
-        this.pencilCanvas = null;
-        if (!this.isWeChatGame) {
-            this.pencilCanvas = document.getElementById('pencilCanvas');
-            if (this.pencilCanvas) {
-                console.log(`[浏览器环境] Pencil Canvas 尺寸: ${this.pencilCanvas.width} x ${this.pencilCanvas.height}`);
-            }
+            this.logicalWidth = 750;
+            this.logicalHeight = 1334;
+            this.dpr = 1;
+            this.syncBrowserCanvasSize();
         }
 
         this.gameState = new GameState();
         this.eventBus = new EventBus();
-        this.gameState.toastManager = new ToastManager(this.eventBus); // Initialize ToastManager
-        this.gameState.animationManager = new AnimationManager(this.eventBus); // Initialize AnimationManager
+        this.audioManager = new AudioManager();
+        this.gameState.audioMuted = this.audioManager.muted;
+        this.gameState.bestRecord = this.loadBestRecord();
+
+        this.eventBus.on('AUDIO_SFX', (data) => {
+            if (data && data.name) {
+                this.audioManager.play(data.name, data);
+            }
+        });
+        this.eventBus.on('GAME_OVER', () => {
+            this.recordRunEnd(false);
+        });
+
+        this.gameState.toastManager = new ToastManager(this.eventBus);
+        this.gameState.animationManager = new AnimationManager(this.eventBus);
         this.imageLoader = new ImageLoader(this.eventBus);
-        this.gameState.imageLoader = this.imageLoader; // Expose ImageLoader to GameState for Renderer
+        this.gameState.imageLoader = this.imageLoader;
         this.spriteAnimationManager = new SpriteAnimationManager(this.eventBus);
         this.gameState.spriteAnimationManager = this.spriteAnimationManager;
         this.turnSystem = new TurnSystem(this.gameState, this.eventBus);
-        this.gameState.turnSystem = this.turnSystem; // Expose to State for Renderer
+        this.gameState.turnSystem = this.turnSystem;
         this.renderer = new Renderer(this.canvas, this.gameState, this.dpr, this.logicalWidth, this.logicalHeight);
         this.inputManager = new InputManager(this.canvas, this);
 
@@ -97,43 +118,147 @@ export default class Main {
             dieId: null,
             startX: 0,
             startY: 0,
-            offsetX: 0,
-            offsetY: 0
+            moved: false
         };
 
         this.uiComponents = {};
 
+        if (!this.isWeChatGame && typeof window !== 'undefined') {
+            window.__RSEP_GAME__ = this;
+            this._boundResize = () => {
+                this.syncBrowserCanvasSize();
+                if (this.renderer) {
+                    this.renderer.resize(this.logicalWidth, this.logicalHeight, this.dpr);
+                }
+                this.updateViewport();
+            };
+            window.addEventListener('resize', this._boundResize);
+
+            this._boundKeyDown = this.handleKeyDown.bind(this);
+            window.addEventListener('keydown', this._boundKeyDown);
+        }
+
         this._boundLoop = this.loop.bind(this);
         this._requestAnimationFrame = this.resolveRequestAnimationFrame();
 
-        this.loadLevel(LevelData[0]);
+        this.loadLevel(LevelData[0], { showBanner: false });
+        this.loadUiAssets();
         this.loadSprites();
         this.loadTiles();
         this.start();
     }
 
-    loadLevel(levelData) {
+    syncBrowserCanvasSize() {
+        if (this.isWeChatGame || !this.canvas || typeof window === 'undefined') return;
+
+        const container = this.canvas.parentElement;
+        const rect = container && typeof container.getBoundingClientRect === 'function'
+            ? container.getBoundingClientRect()
+            : null;
+
+        const cssW = (rect && rect.width > 120) ? rect.width : window.innerWidth;
+        const cssH = (rect && rect.height > 180) ? rect.height : window.innerHeight;
+
+        this.logicalWidth = Math.max(300, Math.floor(cssW));
+        this.logicalHeight = Math.max(400, Math.floor(cssH));
+        this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+        this.canvas.width = Math.floor(this.logicalWidth * this.dpr);
+        this.canvas.height = Math.floor(this.logicalHeight * this.dpr);
+        this.canvas.style.width = `${this.logicalWidth}px`;
+        this.canvas.style.height = `${this.logicalHeight}px`;
+    }
+
+    loadBestRecord() {
+        const fallback = {
+            bestFloor: 1,
+            victories: 0,
+            clearedClasses: [],
+            fastestTurns: null
+        };
+        try {
+            if (typeof localStorage !== 'undefined') {
+                const raw = localStorage.getItem(RECORD_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        bestFloor: Math.max(1, Number(parsed.bestFloor) || 1),
+                        victories: Math.max(0, Number(parsed.victories) || 0),
+                        clearedClasses: Array.isArray(parsed.clearedClasses) ? parsed.clearedClasses : [],
+                        fastestTurns: parsed.fastestTurns || null
+                    };
+                }
+            }
+        } catch (e) { }
+        return fallback;
+    }
+
+    saveBestRecord() {
+        try {
+            if (typeof localStorage !== 'undefined' && this.gameState.bestRecord) {
+                localStorage.setItem(RECORD_STORAGE_KEY, JSON.stringify(this.gameState.bestRecord));
+            }
+        } catch (e) { }
+    }
+
+    recordRunEnd(isVictory = false) {
+        const rec = this.gameState.bestRecord || this.loadBestRecord();
+        rec.bestFloor = Math.max(rec.bestFloor || 1, this.gameState.levelIndex || 1);
+        if (isVictory) {
+            rec.victories = (rec.victories || 0) + 1;
+            const cls = this.gameState.player.class;
+            if (cls && !rec.clearedClasses.includes(cls)) {
+                rec.clearedClasses.push(cls);
+            }
+            const turns = this.gameState.stats ? this.gameState.stats.turnsTaken : null;
+            if (turns && (!rec.fastestTurns || turns < rec.fastestTurns)) {
+                rec.fastestTurns = turns;
+            }
+        }
+        this.gameState.bestRecord = rec;
+        this.saveBestRecord();
+    }
+
+    loadLevel(levelData, options = {}) {
+        const { showBanner = true } = options;
+
         this.gameState.levelIndex = levelData.id;
+        this.gameState.levelName = levelData.name || '未知画境';
+        this.gameState.levelSubtitle = levelData.subtitle || '';
         this.gameState.grid = levelData.gridSize;
         this.gameState.walls = [...levelData.walls];
-        const monsterSpriteMap = {
-            giantScorpion: 'giant-scorpion',
-            flyingHead: 'flying-head',
-            mandrill: 'mandrill',
-            dragon: 'dragon'
-        };
 
         this.gameState.monsters = levelData.monsters.map(m => ({
             ...m,
             maxHp: m.hp,
-            spriteId: monsterSpriteMap[m.type] || null
+            spriteId: MONSTER_SPRITE_MAP[m.type] || null
         }));
         this.gameState.player.x = levelData.playerStart.x;
         this.gameState.player.y = levelData.playerStart.y;
         this.gameState.player.visualX = this.gameState.player.x;
         this.gameState.player.visualY = this.gameState.player.y;
+        this.gameState.player.isMoving = false;
         this.gameState.exit = levelData.exitPosition;
         this.gameState.levelSkillUsed = false;
+        this.gameState.swordMasterArmed = false;
+
+        if (this.gameState.ui) {
+            this.gameState.ui.inspectedMonsterId = null;
+            this.gameState.ui.selectedDiceId = null;
+            this.gameState.ui.hoveredTile = null;
+            this.gameState.ui.hoveredSlot = null;
+            if (showBanner) {
+                this.gameState.ui.chapterBannerUntil = Date.now() + 1800;
+            }
+        }
+
+        if (this.gameState.bestRecord) {
+            this.gameState.bestRecord.bestFloor = Math.max(
+                this.gameState.bestRecord.bestFloor || 1,
+                levelData.id
+            );
+            this.saveBestRecord();
+        }
 
         this.gameState.monsters.forEach(monster => {
             const spriteId = monster.spriteId;
@@ -142,23 +267,13 @@ export default class Main {
             }
         });
 
-        // 随机分配地块图片（地面+障碍）
         this.randomizeTileMaps();
 
         if (this.renderer) {
-            this.renderer.fadeState = 'none';
-            this.renderer.fadeAlpha = 0;
             this.renderer.gridDirty = true;
         }
 
         this.updateUiLayout();
-
-        // 重新生成静态层缓存
-        if (this.renderer) {
-            this.renderer.drawStaticLayer(this.canvas.width, this.canvas.height);
-        }
-
-        console.log("关卡加载成功:", levelData.name, "关卡ID:", levelData.id);
     }
 
     randomizeTileMaps() {
@@ -178,46 +293,39 @@ export default class Main {
             for (let y = 0; y < rows; y++) {
                 const key = `${x},${y}`;
 
-                if (wallSet.has(key)) {
-                    if (obstacleCount > 0) {
-                        const obstacleIndex = Math.floor(Math.random() * obstacleCount);
-                        this.gameState.setWallImage(x, y, obstacleIndex);
-                    }
-                    continue;
-                }
-
-                if (key === exitKey) continue;
-
-                if (floorCount > 0) {
+                if (key !== exitKey && floorCount > 0) {
                     const tileIndex = Math.floor(Math.random() * floorCount);
                     this.gameState.setTileImage(x, y, tileIndex);
+                }
+
+                if (wallSet.has(key) && obstacleCount > 0) {
+                    const obstacleIndex = Math.floor(Math.random() * obstacleCount);
+                    this.gameState.setWallImage(x, y, obstacleIndex);
                 }
             }
         }
     }
 
+    async loadUiAssets() {
+        const entries = Object.entries(UI_IMAGE_MANIFEST);
+        await Promise.all(entries.map(async ([key, path]) => {
+            try {
+                const img = await this.imageLoader.loadImage(path, 2);
+                this.imageLoader.setSingleImage(key, img);
+            } catch (err) {
+                console.warn(`[Main] Failed to load UI image ${key} (${path}):`, err && err.message ? err.message : err);
+            }
+        }));
+    }
+
     async loadSprites() {
-        const classSpriteMap = {
-            swordMaster: 'sword-master',
-            xingtianWarrior: 'xingtian-warrior',
-            maoshanDaoist: 'maoshan-daoist',
-            geomancer: 'geomancer'
-        };
-
-        const monsterSpriteMap = {
-            giantScorpion: 'giant-scorpion',
-            flyingHead: 'flying-head',
-            mandrill: 'mandrill',
-            dragon: 'dragon'
-        };
-
         const manifestPaths = [];
 
-        Object.entries(classSpriteMap).forEach(([classType, spriteName]) => {
+        Object.values(CLASS_SPRITE_MAP).forEach((spriteName) => {
             manifestPaths.push(`assets/sprites/adventurer/${spriteName}/sprite-manifest.json`);
         });
 
-        Object.entries(monsterSpriteMap).forEach(([monsterType, spriteName]) => {
+        Object.values(MONSTER_SPRITE_MAP).forEach((spriteName) => {
             manifestPaths.push(`assets/sprites/monster/${spriteName}/sprite-manifest.json`);
         });
 
@@ -226,7 +334,6 @@ export default class Main {
                 let manifest;
 
                 if (this.isWeChatGame) {
-                    // WeChat Mini Game: use FileSystemManager to read local JSON
                     manifest = await new Promise((resolve, reject) => {
                         const fs = wx.getFileSystemManager();
                         fs.readFile({
@@ -246,7 +353,6 @@ export default class Main {
                         });
                     });
                 } else {
-                    // Web Browser: use fetch
                     const response = await fetch(path);
                     if (!response.ok) {
                         throw new Error(`Failed to fetch ${path}: ${response.status}`);
@@ -259,7 +365,6 @@ export default class Main {
                     manifest.basePath = basePath;
                 }
                 await this.spriteAnimationManager.loadSpriteManifest(manifest);
-                console.log(`Loaded sprite manifest: ${path}`);
             } catch (error) {
                 console.warn(`Failed to load sprite manifest ${path}:`, error);
                 return null;
@@ -275,21 +380,17 @@ export default class Main {
             });
         }
 
-        console.log('All sprite manifests loaded');
-
-        // Ensure current entities start idle animations after sprites are ready
         this.gameState.monsters.forEach(monster => {
-            const spriteId = monsterSpriteMap[monster.type];
+            const spriteId = MONSTER_SPRITE_MAP[monster.type];
             if (spriteId) {
                 this.spriteAnimationManager.playAnimation(monster.id, spriteId, 'idle', { loop: true });
             }
         });
 
         if (this.gameState.player.class) {
-            const spriteId = this.gameState.player.spriteId || classSpriteMap[this.gameState.player.class];
+            const spriteId = this.gameState.player.spriteId || CLASS_SPRITE_MAP[this.gameState.player.class];
             if (spriteId) {
                 this.spriteAnimationManager.playAnimation('player', spriteId, 'idle', { loop: true });
-                console.log(`Started idle animation for player: ${spriteId}`);
             }
         }
     }
@@ -327,31 +428,16 @@ export default class Main {
         };
 
         try {
-            console.log('[Main] Loading tiles...', {
-                isWeChat: this.isWeChatGame,
-                floorManifestPath,
-                obstacleManifestPath,
-                subpackage: TILE_SUBPACKAGE_NAME
-            });
-
             if (this.isWeChatGame && typeof wx !== 'undefined' && typeof wx.loadSubpackage === 'function') {
                 try {
                     await new Promise((resolve, reject) => {
                         wx.loadSubpackage({
                             name: TILE_SUBPACKAGE_NAME,
-                            success: (res) => {
-                                console.log('[Main] Tiles subpackage loaded', res || {});
-                                resolve(res);
-                            },
-                            fail: (err) => {
-                                console.warn('[Main] Tiles subpackage load failed', err || {});
-                                reject(err);
-                            }
+                            success: (res) => resolve(res),
+                            fail: (err) => reject(err)
                         });
                     });
-                } catch (error) {
-                    console.warn('[Main] Continue without subpackage', error && (error.errMsg || error.message || error));
-                }
+                } catch (error) { }
             }
 
             let floorManifest = null;
@@ -359,18 +445,12 @@ export default class Main {
 
             try {
                 floorManifest = await readJson(floorManifestPath);
-                console.log('[Main] Floor tile manifest loaded', {
-                    tiles: Array.isArray(floorManifest.tiles) ? floorManifest.tiles.length : 0
-                });
             } catch (error) {
                 console.warn('[Main] Failed to load floor tile manifest', error.message || error);
             }
 
             try {
                 obstacleManifest = await readJson(obstacleManifestPath);
-                console.log('[Main] Obstacle tile manifest loaded', {
-                    tiles: Array.isArray(obstacleManifest.tiles) ? obstacleManifest.tiles.length : 0
-                });
             } catch (error) {
                 console.warn('[Main] Failed to load obstacle tile manifest', error.message || error);
             }
@@ -394,7 +474,6 @@ export default class Main {
             try {
                 const exitImage = await this.imageLoader.loadImage(EXIT_TILE_PATH);
                 this.imageLoader.setSingleImage(SINGLE_IMAGE_KEYS.exit, exitImage);
-                console.log('[Main] Exit tile loaded');
             } catch (error) {
                 console.warn('[Main] Failed to load exit tile', error.message || error);
             }
@@ -414,10 +493,27 @@ export default class Main {
 
     start() {
         this.updateViewport();
-        // Start with Class Selection
-        this.gameState.phase = 'class_selection';
+        this.gameState.phase = 'title';
         this.updateUiLayout();
+        this.syncAudioTheme();
         this.loop();
+    }
+
+    syncAudioTheme() {
+        if (!this.audioManager) return;
+        const phase = this.gameState.phase;
+        const lvl = this.gameState.levelIndex || 1;
+
+        if (phase === 'title' || phase === 'class_selection') {
+            this.audioManager.setTheme('title', 1);
+        } else if (phase === 'victory') {
+            this.audioManager.setTheme('victory', lvl);
+        } else if (phase === 'game_over') {
+            this.audioManager.setTheme('gameover', lvl);
+        } else {
+            const isBoss = (lvl % 4 === 0);
+            this.audioManager.setTheme(isBoss ? 'boss' : 'explore', lvl);
+        }
     }
 
     updateViewport() {
@@ -425,14 +521,15 @@ export default class Main {
         const designW = GameConfig.DESIGN_WIDTH;
         const designH = GameConfig.DESIGN_HEIGHT;
 
-        // SHOW_ALL strategy: fit design into screen, centered
         const scale = Math.min(size.width / designW, size.height / designH);
-
         const offsetX = (size.width - designW * scale) / 2;
         const offsetY = (size.height - designH * scale) / 2;
 
         this.viewport = { scale, offsetX, offsetY };
-        this.renderer.viewport = this.viewport; // Sync to renderer
+        if (this.renderer) {
+            this.renderer.viewport = this.viewport;
+            this.renderer.gridDirty = true;
+        }
     }
 
     transformToVirtual(screenX, screenY) {
@@ -442,32 +539,21 @@ export default class Main {
     }
 
     resolveRequestAnimationFrame() {
-        // 1. Try global requestAnimationFrame (Standard for WeChat and modern browsers)
         if (typeof requestAnimationFrame === 'function') {
-            return requestAnimationFrame;
+            return (callback) => requestAnimationFrame(callback);
         }
-
-        // 2. Try window scope
         if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-            return window.requestAnimationFrame.bind(window);
+            return (callback) => window.requestAnimationFrame(callback);
         }
-
-        // 3. Try canvas scope
         if (this.canvas && typeof this.canvas.requestAnimationFrame === 'function') {
-            return this.canvas.requestAnimationFrame.bind(this.canvas);
+            return (callback) => this.canvas.requestAnimationFrame(callback);
         }
-
-        // 4. Fallback to setTimeout
-        console.warn('[Main] 无法找到 requestAnimationFrame，使用 setTimeout 降级方案');
         return function (callback) {
             return setTimeout(callback, 1000 / 60);
         };
     }
 
     loop() {
-        const now = Date.now();
-
-        // Update Systems
         if (this.turnSystem && typeof this.turnSystem.update === 'function') {
             this.turnSystem.update();
         }
@@ -480,99 +566,90 @@ export default class Main {
             this.spriteAnimationManager.update();
         }
 
-        // Render
+        this.syncAudioTheme();
+
         if (this.renderer) {
             this.renderer.render();
         }
 
-        // 将游戏渲染结果复制到pencil画布
-        this.copyToPencilCanvas();
-
         this._requestAnimationFrame(this._boundLoop);
-    }
-
-    // 将游戏渲染结果复制到pencil画布
-    copyToPencilCanvas() {
-        if (!this.pencilCanvas || !this.canvas) return;
-
-        const pencilCtx = this.pencilCanvas.getContext('2d');
-        if (!pencilCtx) return;
-
-        // 清空pencil画布
-        pencilCtx.clearRect(0, 0, this.pencilCanvas.width, this.pencilCanvas.height);
-
-        // 计算缩放比例，使游戏画布内容适应pencil画布
-        const scaleX = this.pencilCanvas.width / this.canvas.width;
-        const scaleY = this.pencilCanvas.height / this.canvas.height;
-        const scale = Math.min(scaleX, scaleY);
-
-        // 计算居中位置
-        const offsetX = (this.pencilCanvas.width - this.canvas.width * scale) / 2;
-        const offsetY = (this.pencilCanvas.height - this.canvas.height * scale) / 2;
-
-        // 绘制游戏画布内容到pencil画布
-        pencilCtx.drawImage(
-            this.canvas,
-            0, 0, this.canvas.width, this.canvas.height,
-            offsetX, offsetY, this.canvas.width * scale, this.canvas.height * scale
-        );
     }
 
     getLogicalSize() {
         if (typeof this.logicalWidth === 'number' && typeof this.logicalHeight === 'number') {
             return { width: this.logicalWidth, height: this.logicalHeight };
         }
-
         return { width: this.canvas.width, height: this.canvas.height };
     }
 
     updateUiLayout() {
-        // Use Design Resolution for layout
         const width = GameConfig.DESIGN_WIDTH;
-        const height = GameConfig.DESIGN_HEIGHT;
-
         const ui = GameConfig.UI;
         const margin = ui.MARGIN;
 
-        this.updateButtonStates();
-
+        // 1. Header & Top-right Quick Utility Buttons
         const headerX = margin;
         const headerY = ui.HEADER_Y;
         const headerW = width - margin * 2;
         const headerH = ui.HEADER_HEIGHT;
 
-        // Bottom Controls (Fixed Positions)
+        const topButtons = {
+            mute: { x: 558, y: 44, w: 46, h: 46 },
+            help: { x: 612, y: 44, w: 46, h: 46 },
+            menu: { x: 666, y: 44, w: 46, h: 46 }
+        };
+
+        // 2. Threat & Tactical Hint Bar
+        const threatBar = {
+            x: margin,
+            y: ui.THREAT_BAR_Y,
+            w: width - margin * 2,
+            h: ui.THREAT_BAR_HEIGHT
+        };
+
+        // 3. Skill Button & Auto-Assign Button
+        const skillButton = {
+            x: ui.SKILL_BUTTON_X,
+            y: ui.SKILL_BUTTON_Y,
+            w: ui.SKILL_BUTTON_WIDTH,
+            h: ui.SKILL_BUTTON_HEIGHT
+        };
+        const autoAssignBtn = {
+            x: width - margin - 134,
+            y: ui.SKILL_BUTTON_Y,
+            w: 134,
+            h: ui.SKILL_BUTTON_HEIGHT
+        };
+
+        // 4. Dice Tray & 3 Energy Dice
         const diceRowY = ui.DICE_ROW_Y;
         const diceSize = ui.DICE_SIZE;
         const diceGap = ui.DICE_GAP;
         const diceRowW = diceSize * 3 + diceGap * 2;
         const diceRowX = Math.floor((width - diceRowW) / 2);
 
+        // 5. Four Attribute Slots (轻功 · 降伏 · 护体 · 射程)
         const slotRowY = ui.SLOT_ROW_Y;
         const slotW = ui.SLOT_WIDTH;
         const slotH = ui.SLOT_HEIGHT;
         const slotGap = ui.SLOT_GAP;
-        const slotsRowW = slotW * 3 + slotGap * 2;
+        const slotsRowW = slotW * 4 + slotGap * 3;
         const slotsX = Math.floor((width - slotsRowW) / 2);
 
+        // 6. Primary Action Button
         const buttonW = ui.BUTTON_WIDTH;
         const buttonH = ui.BUTTON_HEIGHT;
         const buttonX = Math.floor((width - buttonW) / 2);
         const buttonY = ui.BUTTON_Y;
 
-        // Between Panel (Modal)
-        const betweenPanelW = Math.min(600, width - margin * 2);
-        const betweenPanelH = 300;
-        const betweenPanelX = Math.floor((width - betweenPanelW) / 2);
-        const betweenPanelY = Math.floor((height - betweenPanelH) / 2);
+        // 7. Title Screen
+        const titleScreen = {
+            startBtn: { x: 145, y: 1006, w: 460, h: 100 },
+            helpBtn: { x: 145, y: 1126, w: 220, h: 72 },
+            audioBtn: { x: 385, y: 1126, w: 220, h: 72 }
+        };
 
-        // Skill Button (Left side)
-        const skillBtnWidth = ui.SKILL_BUTTON_WIDTH;
-        const skillBtnHeight = ui.SKILL_BUTTON_HEIGHT;
-        const skillBtnX = ui.SKILL_BUTTON_X;
-        const skillBtnY = ui.SKILL_BUTTON_Y;
-
-        // Class Selection Layout
+        // 8. Class Selection Screen
         const cTitleY = ui.CLASS_TITLE_Y;
         const cShowY = ui.CLASS_SHOWCASE_Y;
         const cShowW = ui.CLASS_SHOWCASE_WIDTH;
@@ -583,24 +660,25 @@ export default class Main {
         const cBtnW = ui.CLASS_BTN_WIDTH;
         const cBtnH = ui.CLASS_BTN_HEIGHT;
         const cBtnGap = ui.CLASS_BTN_GAP;
-
-        const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
-        const totalBtnW = classes.length * cBtnW + (classes.length - 1) * cBtnGap;
+        const totalBtnW = CLASS_ORDER.length * cBtnW + (CLASS_ORDER.length - 1) * cBtnGap;
         const cBtnStartX = Math.floor((width - totalBtnW) / 2);
 
-        const cConfirmY = ui.CLASS_CONFIRM_Y;
-        const cConfirmW = 300;
-        const cConfirmH = 80;
+        const cConfirmW = 520;
+        const cConfirmH = 98;
         const cConfirmX = Math.floor((width - cConfirmW) / 2);
+        const cConfirmY = ui.CLASS_CONFIRM_Y;
 
         const classRects = {
             title: { x: 0, y: cTitleY, w: width, h: 60 },
+            backBtn: { x: cShowX, y: 38, w: 128, h: 52 },
+            helpBtn: { x: width - cShowX - 116, y: 38, w: 116, h: 52 },
             showcase: { x: cShowX, y: cShowY, w: cShowW, h: cShowH },
+            showcaseStage: { x: cShowX + 28 + 296 + 22, y: cShowY + 104, w: cShowW - 296 - 78, h: 186 },
             icons: {},
             confirmBtn: { x: cConfirmX, y: cConfirmY, w: cConfirmW, h: cConfirmH }
         };
 
-        classes.forEach((id, index) => {
+        CLASS_ORDER.forEach((id, index) => {
             classRects.icons[id] = {
                 x: cBtnStartX + index * (cBtnW + cBtnGap),
                 y: cSelY,
@@ -609,8 +687,56 @@ export default class Main {
             };
         });
 
+        // 9. Between Levels Shrine & Upgrade Modal
+        const bPanelX = 45;
+        const bPanelY = 220;
+        const bPanelW = 660;
+        const bPanelH = 730;
+
+        const betweenLevels = {
+            panel: { x: bPanelX, y: bPanelY, w: bPanelW, h: bPanelH },
+            heal: { x: bPanelX + 18, y: bPanelY + 430, w: 302, h: 150 },
+            growth: { x: bPanelX + 340, y: bPanelY + 430, w: 302, h: 150 },
+            upgradeOptions: {
+                speed: { x: bPanelX + 18, y: bPanelY + 416, w: 302, h: 94 },
+                attack: { x: bPanelX + 340, y: bPanelY + 416, w: 302, h: 94 },
+                defense: { x: bPanelX + 18, y: bPanelY + 524, w: 302, h: 94 },
+                range: { x: bPanelX + 340, y: bPanelY + 524, w: 302, h: 94 }
+            },
+            backToChoice: { x: bPanelX + 140, y: bPanelY + 638, w: 380, h: 60 }
+        };
+
+        // 10. Victory & Game Over Modal
+        const ePanelX = 45;
+        const ePanelY = 210;
+        const ePanelW = 660;
+        const ePanelH = 740;
+        const endGame = {
+            panel: { x: ePanelX, y: ePanelY, w: ePanelW, h: ePanelH },
+            retryBtn: { x: ePanelX + 20, y: ePanelY + 570, w: 300, h: 104 },
+            menuBtn: { x: ePanelX + 340, y: ePanelY + 570, w: 300, h: 104 }
+        };
+
+        // 11. Help & Bestiary Modal
+        const hPanelX = 35;
+        const hPanelY = 95;
+        const hPanelW = 680;
+        const hPanelH = 980;
+        const helpModal = {
+            panel: { x: hPanelX, y: hPanelY, w: hPanelW, h: hPanelH },
+            rulesTab: { x: hPanelX + 28, y: hPanelY + 73, w: 302, h: 58 },
+            bestiaryTab: { x: hPanelX + 350, y: hPanelY + 73, w: 302, h: 58 },
+            closeBtn: { x: hPanelX + 140, y: hPanelY + 863, w: 400, h: 78 }
+        };
+
         this.gameState.ui.layout = {
+            titleScreen,
+            classSelection: classRects,
             header: { x: headerX, y: headerY, w: headerW, h: headerH },
+            topButtons,
+            threatBar,
+            skillButton,
+            autoAssignBtn,
             diceArea: { x: diceRowX, y: diceRowY, w: diceRowW, h: diceSize },
             dice: {
                 d1: { x: diceRowX, y: diceRowY, w: diceSize, h: diceSize },
@@ -620,98 +746,67 @@ export default class Main {
             slots: {
                 footwork: { x: slotsX, y: slotRowY, w: slotW, h: slotH },
                 subjugation: { x: slotsX + slotW + slotGap, y: slotRowY, w: slotW, h: slotH },
-                goldenBell: { x: slotsX + (slotW + slotGap) * 2, y: slotRowY, w: slotW, h: slotH }
+                goldenBell: { x: slotsX + (slotW + slotGap) * 2, y: slotRowY, w: slotW, h: slotH },
+                range: { x: slotsX + (slotW + slotGap) * 3, y: slotRowY, w: slotW, h: slotH }
             },
             primaryButton: { x: buttonX, y: buttonY, w: buttonW, h: buttonH },
-            betweenLevels: {
-                panel: { x: betweenPanelX, y: betweenPanelY, w: betweenPanelW, h: betweenPanelH },
-                heal: { x: betweenPanelX + 40, y: betweenPanelY + 180, w: 200, h: 80 },
-                growth: { x: betweenPanelX + betweenPanelW - 40 - 200, y: betweenPanelY + 180, w: 200, h: 80 },
-                // Upgrade Options (4 buttons in a loose grid or row)
-                upgradeOptions: {
-                    speed: { x: betweenPanelX + 30, y: betweenPanelY + 100, w: 260, h: 60 },
-                    attack: { x: betweenPanelX + 310, y: betweenPanelY + 100, w: 260, h: 60 },
-                    defense: { x: betweenPanelX + 30, y: betweenPanelY + 180, w: 260, h: 60 },
-                    range: { x: betweenPanelX + 310, y: betweenPanelY + 180, w: 260, h: 60 }
-                }
-            },
-            skillButton: { x: skillBtnX, y: skillBtnY, w: skillBtnWidth, h: skillBtnHeight },
-            classSelection: classRects
+            betweenLevels,
+            endGame,
+            helpModal
         };
 
         this.initializeUiComponents();
+        this.updateButtonStates();
     }
 
     initializeUiComponents() {
         const layout = this.gameState.ui.layout;
+        if (!layout) return;
 
         this.uiComponents.headerPanel = new HeaderPanel(
-            layout.header,
+            {
+                x: layout.header.x,
+                y: layout.header.y,
+                width: layout.header.w,
+                height: layout.header.h
+            },
             {
                 levelIndex: this.gameState.levelIndex,
+                levelName: this.gameState.levelName,
                 playerHp: this.gameState.player.hp,
                 maxHp: this.gameState.player.maxHp,
-                phase: this.gameState.phase
+                phase: this.gameState.phase,
+                isBoss: (this.gameState.levelIndex % 4 === 0)
             }
         );
 
-        const slotTypes = ['footwork', 'subjugation', 'goldenBell'];
+        const slotTypes = ['footwork', 'subjugation', 'goldenBell', 'range'];
         slotTypes.forEach(key => {
             const rect = layout.slots[key];
-            if (rect) {
-                let current, max;
-                if (this.gameState.phase === 'adventurer') {
-                    if (key === 'footwork') {
-                        current = this.gameState.turn.footworkRemaining;
-                        max = this.gameState.turn.footworkTotal;
-                    } else if (key === 'subjugation') {
-                        current = this.gameState.turn.subjugationRemaining;
-                        max = this.gameState.turn.subjugationTotal;
-                    } else if (key === 'goldenBell') {
-                        current = this.gameState.turn.goldenBellTotal;
-                        max = this.gameState.turn.goldenBellTotal;
-                    }
-                } else {
-                    if (key === 'footwork') {
-                        current = this.gameState.turn.footworkTotal;
-                    } else if (key === 'subjugation') {
-                        current = this.gameState.turn.subjugationTotal;
-                    } else if (key === 'goldenBell') {
-                        current = this.gameState.turn.goldenBellTotal;
-                    }
-                }
-
-                let assignedCount = 0;
-                this.gameState.energyDice.forEach(die => {
-                    if (die.assignedTo === key) assignedCount++;
-                });
-
-                this.uiComponents[key] = new SlotComponent({
-                    x: rect.x,
-                    y: rect.y,
-                    width: rect.w,
-                    height: rect.h,
-                    type: key,
-                    current: current,
-                    max: max,
-                    assignedCount: assignedCount,
-                    phase: this.gameState.phase
-                });
-            }
+            if (!rect) return;
+            this.uiComponents[key] = new SlotComponent({
+                x: rect.x,
+                y: rect.y,
+                width: rect.w,
+                height: rect.h,
+                type: key,
+                current: 0,
+                max: 0,
+                assignedCount: 0,
+                phase: this.gameState.phase
+            });
         });
 
-        const diceKeys = ['d1', 'd2', 'd3'];
-        diceKeys.forEach(key => {
+        ['d1', 'd2', 'd3'].forEach(key => {
             const rect = layout.dice[key];
-            if (rect) {
-                const die = this.gameState.energyDice.find(d => d.id === key);
-                this.uiComponents[key] = new DieComponent({
-                    x: rect.x,
-                    y: rect.y,
-                    width: rect.w,
-                    height: rect.h
-                }, die ? die.value : 1, false, die ? die.isSaved : false);
-            }
+            if (!rect) return;
+            const die = this.gameState.energyDice.find(d => d.id === key);
+            this.uiComponents[key] = new DieComponent(
+                { x: rect.x, y: rect.y, width: rect.w, height: rect.h },
+                die ? die.value : 1,
+                false,
+                die ? die.isSaved : false
+            );
         });
 
         const button = layout.primaryButton;
@@ -722,294 +817,366 @@ export default class Main {
             height: button.h,
             label: GameConfig.TEXT.BEGIN,
             enabled: false,
-            primary: true,
-            onClick: () => {
-                if (this.gameState.phase === 'energy') {
-                    const ok = this.turnSystem.beginAdventurerPhase();
-                    if (!ok) console.log('请先分配三颗道行骰子');
-                } else if (this.gameState.phase === 'adventurer') {
-                    this.endTurn();
-                } else if (this.gameState.phase === 'between_levels') {
-                    console.log('between_levels阶段请点击具体的选择按钮');
-                }
-            }
+            primary: true
         });
 
-        this.uiComponents.betweenLevelPanel = new PanelComponent(
-            layout.betweenLevels.panel.x,
-            layout.betweenLevels.panel.y,
-            layout.betweenLevels.panel.w,
-            layout.betweenLevels.panel.h,
-            GameConfig.TEXT.BETWEEN_LEVEL_TITLE
-        );
-
-        const skillButton = layout.skillButton;
-        if (skillButton) {
-            this.uiComponents.skillButton = new ButtonComponent({
-                x: skillButton.x,
-                y: skillButton.y,
-                width: skillButton.w,
-                height: skillButton.h,
-                label: '使用技能',
-                enabled: true,
-                primary: false,
-                onClick: () => {
-                    if (this.gameState.phase === 'energy' || this.gameState.phase === 'adventurer') {
-                        this.turnSystem.useActiveSkill();
-                    }
-                }
-            });
-        }
-
-        const classSelection = layout.classSelection;
-        if (classSelection) {
-            const confirmBtn = classSelection.confirmBtn;
-            this.uiComponents.confirmBtn = new ButtonComponent({
-                x: confirmBtn.x,
-                y: confirmBtn.y,
-                width: confirmBtn.w,
-                height: confirmBtn.h,
-                label: '确认选择',
-                enabled: true,
-                primary: true,
-                onClick: () => {
-                    console.log('[Class Selection] Confirm button clicked');
-                    const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
-                    const currentIdx = this.gameState.ui.classSelectionIndex;
-                    if (currentIdx >= 0 && currentIdx < classes.length) {
-                        this.verifyAndSelectClass(classes[currentIdx]);
-                    }
-                }
-            });
-
-            for (const [id, rect] of Object.entries(classSelection.icons)) {
-                this.uiComponents[`classIcon_${id}`] = new PanelComponent(
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h
-                );
+        if (layout.classSelection) {
+            for (const [id, rect] of Object.entries(layout.classSelection.icons)) {
+                this.uiComponents[`classIcon_${id}`] = new PanelComponent(rect.x, rect.y, rect.w, rect.h);
             }
-
-            this.uiComponents.showcasePanel = new PanelComponent(
-                classSelection.showcase.x,
-                classSelection.showcase.y,
-                classSelection.showcase.w,
-                classSelection.showcase.h
-            );
-        }
-
-        const betweenLevels = layout.betweenLevels;
-        if (betweenLevels) {
-            this.uiComponents.healButton = new ButtonComponent({
-                x: betweenLevels.heal.x,
-                y: betweenLevels.heal.y,
-                width: betweenLevels.heal.w,
-                height: betweenLevels.heal.h,
-                label: GameConfig.TEXT.HEAL,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('heal')
-            });
-
-            this.uiComponents.growthButton = new ButtonComponent({
-                x: betweenLevels.growth.x,
-                y: betweenLevels.growth.y,
-                width: betweenLevels.growth.w,
-                height: betweenLevels.growth.h,
-                label: GameConfig.TEXT.UPGRADE,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('growth')
-            });
-
-            const opts = betweenLevels.upgradeOptions;
-            this.uiComponents.speedButton = new ButtonComponent({
-                x: opts.speed.x,
-                y: opts.speed.y,
-                width: opts.speed.w,
-                height: opts.speed.h,
-                label: GameConfig.TEXT.UPG_SPEED,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('upg_speed')
-            });
-
-            this.uiComponents.attackButton = new ButtonComponent({
-                x: opts.attack.x,
-                y: opts.attack.y,
-                width: opts.attack.w,
-                height: opts.attack.h,
-                label: GameConfig.TEXT.UPG_ATK,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('upg_attack')
-            });
-
-            this.uiComponents.defenseButton = new ButtonComponent({
-                x: opts.defense.x,
-                y: opts.defense.y,
-                width: opts.defense.w,
-                height: opts.defense.h,
-                label: GameConfig.TEXT.UPG_DEF,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('upg_defense')
-            });
-
-            this.uiComponents.rangeButton = new ButtonComponent({
-                x: opts.range.x,
-                y: opts.range.y,
-                width: opts.range.w,
-                height: opts.range.h,
-                label: GameConfig.TEXT.UPG_RNG,
-                enabled: true,
-                primary: false,
-                onClick: () => this.applyBetweenLevelChoice('upg_range')
-            });
         }
     }
 
     updateButtonStates() {
         if (!this.uiComponents.primaryButton) return;
 
-        const canBegin = this.gameState.phase === 'energy' && this.gameState.energyDice.every(d => d.assignedTo);
+        const canBegin = this.gameState.phase === 'energy'
+            && this.gameState.energyDice.length > 0
+            && this.gameState.energyDice.every(d => d.assignedTo);
         const canEnd = this.gameState.phase === 'adventurer';
-        const buttonEnabled = canBegin || canEnd || this.gameState.phase === 'between_levels';
+        const buttonEnabled = canBegin || canEnd;
 
         let buttonText = GameConfig.TEXT.BEGIN;
         if (this.gameState.phase === 'adventurer') buttonText = GameConfig.TEXT.END_TURN;
-        if (this.gameState.phase === 'between_levels') buttonText = '抉择';
 
         this.uiComponents.primaryButton.setLabel(buttonText);
         this.uiComponents.primaryButton.setEnabled(buttonEnabled);
     }
 
     hitTestRect(x, y, rect) {
-        return rect && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+        return Boolean(rect && x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h);
+    }
+
+    toggleAudioMute() {
+        if (!this.audioManager) return;
+        const muted = this.audioManager.toggleMute();
+        this.gameState.audioMuted = muted;
+    }
+
+    restartCurrentClass() {
+        const cls = this.gameState.player.class || 'swordMaster';
+        this.verifyAndSelectClass(cls);
+    }
+
+    returnToClassSelection() {
+        this.gameState.ui.showHelpModal = false;
+        this.gameState.ui.upgradeMode = false;
+        this.gameState.ui.draggingDiceId = null;
+        this.gameState.ui.selectedDiceId = null;
+        this.gameState.ui.inspectedMonsterId = null;
+        this.gameState.phase = 'class_selection';
+        if (this.renderer) {
+            this.renderer.fadeAlpha = 0.7;
+            this.renderer.fadeState = 'in';
+        }
+        if (this.audioManager) {
+            this.audioManager.play('scroll_open');
+        }
+    }
+
+    triggerShowcasePreview() {
+        const idx = this.gameState.ui.classSelectionIndex || 0;
+        const classId = CLASS_ORDER[idx] || 'swordMaster';
+        const spriteId = CLASS_SPRITE_MAP[classId];
+        if (spriteId && this.spriteAnimationManager) {
+            const nextAnim = this._lastPreviewAction === 'attack' ? 'move' : 'attack';
+            this._lastPreviewAction = nextAnim;
+            this.spriteAnimationManager.playAnimation('showcase', spriteId, nextAnim);
+        }
+        if (this.audioManager) {
+            const sfxMap = {
+                swordMaster: 'attack_sword',
+                xingtianWarrior: 'attack_axe',
+                maoshanDaoist: 'attack_talisman',
+                geomancer: 'attack_compass'
+            };
+            this.audioManager.play(sfxMap[classId] || 'click');
+        }
     }
 
     handleUiPointer(x, y) {
-        const layout = this.gameState.ui && this.gameState.ui.layout ? this.gameState.ui.layout : null;
-        if (!layout) return false;
-
         return this.onPointerDown(x, y);
     }
 
     onPointerDown(x, y) {
-        const layout = this.gameState.ui.layout;
-        // 关键调试日志：记录点击坐标、当前阶段以及布局是否存在
-        console.log(`[Interaction] onPointerDown: phase=${this.gameState.phase}, virtualX=${Math.round(x)}, virtualY=${Math.round(y)}, layoutExists=${!!layout}`);
+        const layout = this.gameState.ui ? this.gameState.ui.layout : null;
+        if (!layout) return false;
 
-        if (!layout) {
-            console.warn('[Interaction] UI 布局尚未初始化，忽略点击');
-            return false;
+        // 1. 最高优先级：破阵法则与百鬼图鉴弹窗
+        if (this.gameState.ui.showHelpModal && layout.helpModal) {
+            const hm = layout.helpModal;
+            if (this.hitTestRect(x, y, hm.rulesTab)) {
+                this.gameState.ui.helpTab = 'rules';
+                this.audioManager.play('click');
+                return true;
+            }
+            if (this.hitTestRect(x, y, hm.bestiaryTab)) {
+                this.gameState.ui.helpTab = 'bestiary';
+                this.audioManager.play('click');
+                return true;
+            }
+            if (this.hitTestRect(x, y, hm.closeBtn) || !this.hitTestRect(x, y, hm.panel)) {
+                this.gameState.ui.showHelpModal = false;
+                this.audioManager.play('click');
+                return true;
+            }
+            return true;
         }
 
-        if (this.gameState.phase === 'between_levels') {
-            const isUpgradeMode = this.gameState.ui.upgradeMode;
+        // 2. 卷首封面页
+        if (this.gameState.phase === 'title' && layout.titleScreen) {
+            const ts = layout.titleScreen;
+            if (this.hitTestRect(x, y, ts.startBtn)) {
+                this.gameState.phase = 'class_selection';
+                if (this.renderer) {
+                    this.renderer.fadeAlpha = 0.75;
+                    this.renderer.fadeState = 'in';
+                }
+                this.audioManager.play('scroll_open');
+                return true;
+            }
+            if (this.hitTestRect(x, y, ts.helpBtn)) {
+                this.gameState.ui.showHelpModal = true;
+                this.gameState.ui.helpTab = 'rules';
+                this.audioManager.play('scroll_open');
+                return true;
+            }
+            if (this.hitTestRect(x, y, ts.audioBtn)) {
+                this.toggleAudioMute();
+                return true;
+            }
+            return true;
+        }
 
-            if (!isUpgradeMode) {
-                if (this.uiComponents.healButton && this.uiComponents.healButton.contains(x, y)) {
-                    this.uiComponents.healButton.handlePointerDown(x, y);
+        // 3. 择派入画页
+        if (this.gameState.phase === 'class_selection' && layout.classSelection) {
+            const cl = layout.classSelection;
+
+            if (this.hitTestRect(x, y, cl.backBtn)) {
+                this.gameState.phase = 'title';
+                this.audioManager.play('click');
+                return true;
+            }
+
+            if (this.hitTestRect(x, y, cl.helpBtn)) {
+                this.gameState.ui.showHelpModal = true;
+                this.gameState.ui.helpTab = 'rules';
+                this.audioManager.play('scroll_open');
+                return true;
+            }
+
+            for (const [id, rect] of Object.entries(cl.icons)) {
+                if (this.hitTestRect(x, y, rect)) {
+                    const idx = CLASS_ORDER.indexOf(id);
+                    if (idx !== -1) {
+                        this.gameState.ui.classSelectionIndex = idx;
+                        this.audioManager.play('click');
+                    }
                     return true;
                 }
-                if (this.uiComponents.growthButton && this.uiComponents.growthButton.contains(x, y)) {
-                    this.uiComponents.growthButton.handlePointerDown(x, y);
+            }
+
+            if (this.hitTestRect(x, y, cl.confirmBtn)) {
+                const idx = this.gameState.ui.classSelectionIndex || 0;
+                this.verifyAndSelectClass(CLASS_ORDER[idx] || 'swordMaster');
+                return true;
+            }
+
+            if (this.hitTestRect(x, y, cl.showcaseStage)) {
+                this.triggerShowcasePreview();
+                this.gameState.ui.isSliding = true;
+                this.gameState.ui.slideStartX = x;
+                return true;
+            }
+
+            if (this.hitTestRect(x, y, cl.showcase)) {
+                this.gameState.ui.isSliding = true;
+                this.gameState.ui.slideStartX = x;
+                return true;
+            }
+
+            return true;
+        }
+
+        // 4. 右上角全局快捷按钮 ([音][典][归])
+        if (layout.topButtons) {
+            if (this.hitTestRect(x, y, layout.topButtons.mute)) {
+                this.toggleAudioMute();
+                return true;
+            }
+            if (this.hitTestRect(x, y, layout.topButtons.help)) {
+                this.gameState.ui.showHelpModal = true;
+                this.audioManager.play('scroll_open');
+                return true;
+            }
+            if (this.hitTestRect(x, y, layout.topButtons.menu)) {
+                this.returnToClassSelection();
+                return true;
+            }
+        }
+
+        // 5. 终局胜负弹窗 (Victory / Game Over)
+        if ((this.gameState.phase === 'victory' || this.gameState.phase === 'game_over') && layout.endGame) {
+            if (this.hitTestRect(x, y, layout.endGame.retryBtn)) {
+                this.restartCurrentClass();
+                return true;
+            }
+            if (this.hitTestRect(x, y, layout.endGame.menuBtn)) {
+                this.returnToClassSelection();
+                return true;
+            }
+            return true;
+        }
+
+        // 6. 层间古祠休整与参悟升级弹窗
+        if (this.gameState.phase === 'between_levels' && layout.betweenLevels) {
+            const bl = layout.betweenLevels;
+            if (!this.gameState.ui.upgradeMode) {
+                if (this.hitTestRect(x, y, bl.heal)) {
+                    this.applyBetweenLevelChoice('heal');
+                    return true;
+                }
+                if (this.hitTestRect(x, y, bl.growth)) {
+                    this.applyBetweenLevelChoice('growth');
                     return true;
                 }
             } else {
-                if (this.uiComponents.speedButton && this.uiComponents.speedButton.contains(x, y)) {
-                    this.uiComponents.speedButton.handlePointerDown(x, y);
+                const opts = bl.upgradeOptions;
+                if (this.hitTestRect(x, y, opts.speed)) {
+                    this.applyBetweenLevelChoice('upg_speed');
                     return true;
                 }
-                if (this.uiComponents.attackButton && this.uiComponents.attackButton.contains(x, y)) {
-                    this.uiComponents.attackButton.handlePointerDown(x, y);
+                if (this.hitTestRect(x, y, opts.attack)) {
+                    this.applyBetweenLevelChoice('upg_attack');
                     return true;
                 }
-                if (this.uiComponents.defenseButton && this.uiComponents.defenseButton.contains(x, y)) {
-                    this.uiComponents.defenseButton.handlePointerDown(x, y);
+                if (this.hitTestRect(x, y, opts.defense)) {
+                    this.applyBetweenLevelChoice('upg_defense');
                     return true;
                 }
-                if (this.uiComponents.rangeButton && this.uiComponents.rangeButton.contains(x, y)) {
-                    console.log('[DEBUG] 射程按钮被点击 - contains检查通过, 坐标:', x, y);
-                    this.uiComponents.rangeButton.handlePointerDown(x, y);
+                if (this.hitTestRect(x, y, opts.range)) {
+                    this.applyBetweenLevelChoice('upg_range');
                     return true;
                 }
-            }
-        }
-
-        if (this.gameState.phase === 'energy') {
-            for (const die of this.gameState.energyDice) {
-                const dieComp = this.uiComponents[die.id];
-                if (dieComp && dieComp.contains(x, y)) {
-                    this.gameState.ui.draggingDiceId = die.id;
-                    this.gameState.ui.dragX = x;
-                    this.gameState.ui.dragY = y;
-                    this.gameState.ui.dragOffsetX = x - dieComp.x;
-                    this.gameState.ui.dragOffsetY = y - dieComp.y;
+                if (this.hitTestRect(x, y, bl.backToChoice)) {
+                    this.gameState.ui.upgradeMode = false;
+                    this.audioManager.play('click');
                     return true;
                 }
             }
-        }
-        // Handle Class Selection FIRST (before primaryButton which may overlap)
-        if (this.gameState.phase === 'class_selection') {
-            const classLayout = layout.classSelection;
-            if (classLayout) {
-                const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
-
-                // 1. Check Icons
-                for (const [id, rect] of Object.entries(classLayout.icons)) {
-                    const iconComp = this.uiComponents[`classIcon_${id}`];
-                    if (iconComp && iconComp.contains(x, y)) {
-                        const idx = classes.indexOf(id);
-                        if (idx !== -1) {
-                            this.gameState.ui.classSelectionIndex = idx;
-                            console.log("Selected preview:", id);
-                        }
-                        return true;
-                    }
-                }
-
-                // 2. Check Confirm Button
-                if (this.uiComponents.confirmBtn && this.uiComponents.confirmBtn.contains(x, y)) {
-                    this.uiComponents.confirmBtn.handlePointerDown(x, y);
-                    return true;
-                }
-
-                // 3. Initiate Slide (Touch Start) on Showcase area
-                if (this.uiComponents.showcasePanel && this.uiComponents.showcasePanel.contains(x, y)) {
-                    this.gameState.ui.isSliding = true;
-                    this.gameState.ui.slideStartX = x;
-                    return true;
-                }
-            }
-            // If no class selection element was hit, don't allow other actions
-            return false;
+            return true;
         }
 
-        if (this.uiComponents.headerPanel && this.uiComponents.headerPanel.contains(x, y)) {
+        // 7. 顶部状态栏（保留连续 5 次点击调试跳关）
+        if (this.hitTestRect(x, y, layout.header)) {
             this._debugClickCount = (this._debugClickCount || 0) + 1;
             if (this._debugTimer) clearTimeout(this._debugTimer);
             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
 
             if (this._debugClickCount >= 5) {
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "【Debug】跳过关卡", type: 'special' });
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '【秘传捷径】直入古祠休整', type: 'special' });
                 this._debugClickCount = 0;
                 this.gameState.monsters.forEach(m => { m.hp = 0; });
-                this.gameState.phase = 'between_levels';
+                this._handleLevelExitReached();
             }
             return true;
         }
 
-        if (this.uiComponents.primaryButton && this.uiComponents.primaryButton.contains(x, y)) {
-            this.uiComponents.primaryButton.handlePointerDown(x, y);
+        // 8. 独门秘术按钮 & 一键配骰按钮
+        if (this.hitTestRect(x, y, layout.skillButton)) {
+            if (this.gameState.phase === 'energy' || this.gameState.phase === 'adventurer') {
+                this.turnSystem.useActiveSkill();
+                this.updateButtonStates();
+            }
             return true;
         }
 
-        // Skill Button Click
-        if (this.uiComponents.skillButton && this.uiComponents.skillButton.contains(x, y)) {
-            this.uiComponents.skillButton.handlePointerDown(x, y);
+        if (this.gameState.phase === 'energy' && this.hitTestRect(x, y, layout.autoAssignBtn)) {
+            this.turnSystem.autoAssignDice();
+            this.gameState.ui.selectedDiceId = null;
+            this.updateButtonStates();
+            return true;
+        }
+
+        // 9. 配骰阶段：骨骰拖拽 / 点击选中 / 撤回 / 槽位互换
+        if (this.gameState.phase === 'energy') {
+            for (const die of this.gameState.energyDice) {
+                const rect = layout.dice[die.id];
+                if (rect && this.hitTestRect(x, y, rect)) {
+                    if (die.assignedTo) {
+                        this.turnSystem.clearDieAssignment(die.id);
+                        this.gameState.ui.selectedDiceId = null;
+                        this.updateButtonStates();
+                        return true;
+                    }
+
+                    this.gameState.ui.draggingDiceId = die.id;
+                    this.gameState.ui.dragX = x;
+                    this.gameState.ui.dragY = y;
+                    this.gameState.ui.dragOffsetX = x - rect.x;
+                    this.gameState.ui.dragOffsetY = y - rect.y;
+                    this.drag = {
+                        dieId: die.id,
+                        startX: x,
+                        startY: y,
+                        moved: false,
+                        fromAssignedSlot: null
+                    };
+                    return true;
+                }
+            }
+
+            const slotKeys = ['footwork', 'subjugation', 'goldenBell', 'range'];
+            for (const slotKey of slotKeys) {
+                const slotRect = layout.slots[slotKey];
+                if (!this.hitTestRect(x, y, slotRect)) continue;
+
+                const selectedId = this.gameState.ui.selectedDiceId;
+                if (selectedId) {
+                    this.turnSystem.assignOrSwapDie(selectedId, slotKey);
+                    this.gameState.ui.selectedDiceId = null;
+                    this.updateButtonStates();
+                    return true;
+                }
+
+                const occupant = this.gameState.energyDice.find(d => d.assignedTo === slotKey);
+                if (occupant) {
+                    this.gameState.ui.draggingDiceId = occupant.id;
+                    this.gameState.ui.dragX = x;
+                    this.gameState.ui.dragY = y;
+                    this.gameState.ui.dragOffsetX = Math.floor(GameConfig.UI.DICE_SIZE / 2);
+                    this.gameState.ui.dragOffsetY = Math.floor(GameConfig.UI.DICE_SIZE / 2);
+                    this.drag = {
+                        dieId: occupant.id,
+                        startX: x,
+                        startY: y,
+                        moved: false,
+                        fromAssignedSlot: slotKey
+                    };
+                    return true;
+                }
+
+                // 空槽直接点击：自动取当前未分配的最大点数骨骰置入
+                const unassigned = this.gameState.energyDice
+                    .filter(d => !d.assignedTo)
+                    .sort((a, b) => b.value - a.value);
+                if (unassigned.length > 0) {
+                    this.turnSystem.assignOrSwapDie(unassigned[0].id, slotKey);
+                    this.updateButtonStates();
+                }
+                return true;
+            }
+        }
+
+        // 10. 主行动按钮（拔剑破阵 / 收剑结束）
+        if (this.hitTestRect(x, y, layout.primaryButton)) {
+            if (this.gameState.phase === 'energy') {
+                this.turnSystem.beginAdventurerPhase();
+                this.updateButtonStates();
+            } else if (this.gameState.phase === 'adventurer') {
+                this.endTurn();
+                this.updateButtonStates();
+            }
             return true;
         }
 
@@ -1018,112 +1185,81 @@ export default class Main {
 
     hitTestBetweenLevelChoice(x, y) {
         const layout = this.gameState.ui.layout;
-        if (!layout || !layout.betweenLevels) {
-            console.log('布局或 betweenLevels 不存在', { layout, betweenLevels: layout?.betweenLevels });
-            return null;
-        }
+        if (!layout || !layout.betweenLevels) return null;
 
-        const isUpgrade = this.gameState.ui.upgradeMode;
-        console.log('点击位置:', x, y, '升级模式:', isUpgrade);
-
-        if (isUpgrade) {
-            const opts = layout.betweenLevels.upgradeOptions;
-            console.log('升级选项区域:', opts);
+        const bl = layout.betweenLevels;
+        if (this.gameState.ui.upgradeMode) {
+            const opts = bl.upgradeOptions;
             if (this.hitTestRect(x, y, opts.speed)) return 'upg_speed';
             if (this.hitTestRect(x, y, opts.attack)) return 'upg_attack';
             if (this.hitTestRect(x, y, opts.defense)) return 'upg_defense';
-            if (this.hitTestRect(x, y, opts.range)) {
-                console.log('[DEBUG] hitTestRect检测到射程升级 - 坐标:', x, y, '区域:', opts.range);
-                return 'upg_range';
-            }
+            if (this.hitTestRect(x, y, opts.range)) return 'upg_range';
             return null;
-        } else {
-            const heal = layout.betweenLevels.heal;
-            const growth = layout.betweenLevels.growth;
-            console.log('治疗和成长按钮区域:', { heal, growth });
-            console.log('点击坐标:', x, y);
-            console.log('heal 测试:', x, '>=', heal.x, '&&', x, '<=', heal.x + heal.w, '&&', y, '>=', heal.y, '&&', y, '<=', heal.y + heal.h);
-            console.log('growth 测试:', x, '>=', growth.x, '&&', x, '<=', growth.x + growth.w, '&&', y, '>=', growth.y, '&&', y, '<=', growth.y + growth.h);
-
-            if (this.hitTestRect(x, y, heal)) {
-                console.log('命中 heal 按钮');
-                return 'heal';
-            }
-            if (this.hitTestRect(x, y, growth)) {
-                console.log('命中 growth 按钮');
-                return 'growth';
-            }
         }
+
+        if (this.hitTestRect(x, y, bl.heal)) return 'heal';
+        if (this.hitTestRect(x, y, bl.growth)) return 'growth';
         return null;
     }
 
     applyBetweenLevelChoice(choice) {
-        console.log("applyBetweenLevelChoice 被调用，选择:", choice, "当前阶段:", this.gameState.phase);
         if (this.gameState.phase !== 'between_levels') {
-            console.log("错误：当前阶段不是 between_levels，无法应用选择");
             return false;
         }
 
         if (choice === 'growth') {
-            console.log("进入升级模式");
             this.gameState.ui.upgradeMode = true;
+            if (this.audioManager) this.audioManager.play('click');
             return true;
         }
 
         if (choice === 'heal') {
-            console.log("选择恢复生命值");
             this.gameState.player.hp = this.gameState.player.maxHp;
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "生命值已完全恢复", type: 'success' });
+            if (this.audioManager) this.audioManager.play('heal');
+            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '灵葫回春 · 道行已恢复圆满！', type: 'success' });
         } else if (choice.startsWith('upg_')) {
             if (choice === 'upg_speed') {
                 this.gameState.player.baseSpeed += 1;
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "移动速度 +1", type: 'success' });
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '参悟古碑 · 永久轻功 +1！', type: 'success' });
             } else if (choice === 'upg_attack') {
                 this.gameState.player.baseAttack += 1;
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "攻击力 +1", type: 'success' });
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '参悟古碑 · 永久降伏 +1！', type: 'success' });
             } else if (choice === 'upg_defense') {
                 this.gameState.player.baseDefense += 1;
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "防御力 +1", type: 'success' });
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '参悟古碑 · 永久护体 +1！', type: 'success' });
             } else if (choice === 'upg_range') {
-                console.log('[DEBUG] 应用射程升级 - 当前baseRange:', this.gameState.player.baseRange);
                 this.gameState.player.baseRange += 1;
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "射程 +1", type: 'success' });
+                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: '参悟古碑 · 永久射程 +1！', type: 'success' });
             }
+            if (this.audioManager) this.audioManager.play('upgrade');
             this.gameState.ui.upgradeMode = false;
         } else {
             return false;
         }
 
-        // Proceed to next level (levelIndex is 1-based, convert to 0-based array index)
-        const currentLevelIndex = this.gameState.levelIndex - 1;
-        const nextLevelIndex = currentLevelIndex + 1;
-
-        console.log("当前关卡索引:", this.gameState.levelIndex, "下一关索引:", nextLevelIndex, "总关卡数:", LevelData.length);
-
+        const nextLevelIndex = this.gameState.levelIndex; // levelIndex is 1-based, so LevelData[levelIndex] is next level
         if (nextLevelIndex >= LevelData.length) {
-            // No more levels? Should have handled victory in tryMoveTo
-            console.log("Error: Level out of bounds");
             return false;
         }
 
-        console.log("加载下一关:", LevelData[nextLevelIndex].name);
-        console.log("加载关卡前的状态 - 阶段:", this.gameState.phase, "关卡:", this.gameState.levelIndex);
-        this.loadLevel(LevelData[nextLevelIndex]);
-        console.log("加载关卡后的状态 - 阶段:", this.gameState.phase, "关卡:", this.gameState.levelIndex);
+        if (this.renderer) {
+            this.renderer.fadeAlpha = 0.85;
+            this.renderer.fadeState = 'in';
+        }
+        if (this.audioManager) {
+            this.audioManager.play('scroll_open');
+        }
+
+        this.loadLevel(LevelData[nextLevelIndex], { showBanner: true });
         this.turnSystem.startTurn();
-        console.log("startTurn 调用完成");
         return true;
     }
 
     verifyAndSelectClass(classId) {
-        console.log("Selected Class:", classId);
-
-        // Apply class data to player
         const classData = ClassData[classId];
-        if (!classData) {
-            console.error("Invalid class ID:", classId);
-            return;
-        }
+        if (!classData) return false;
+
+        this.gameState.resetForNewRun();
 
         this.gameState.player.class = classId;
         this.gameState.player.baseSpeed = classData.stats.speed;
@@ -1131,56 +1267,126 @@ export default class Main {
         this.gameState.player.baseDefense = classData.stats.defense;
         this.gameState.player.baseRange = classData.stats.range;
 
-        console.log("Applied class stats:", classData.stats);
-
-        const classSpriteMap = {
-            swordMaster: 'sword-master',
-            xingtianWarrior: 'xingtian-warrior',
-            maoshanDaoist: 'maoshan-daoist',
-            geomancer: 'geomancer'
-        };
-
-        const spriteId = classSpriteMap[classId];
+        const spriteId = CLASS_SPRITE_MAP[classId];
         this.gameState.player.spriteId = spriteId || null;
         if (spriteId && this.spriteAnimationManager && this.spriteAnimationManager.spriteCache.has(spriteId)) {
             this.spriteAnimationManager.playAnimation('player', spriteId, 'idle', { loop: true });
         }
 
-        // Start the game
+        this.loadLevel(LevelData[0], { showBanner: true });
+
+        if (this.renderer) {
+            this.renderer.fadeAlpha = 0.9;
+            this.renderer.fadeState = 'in';
+        }
+        if (this.audioManager) {
+            this.audioManager.play('scroll_open');
+        }
+
         this.turnSystem.startTurn();
+        return true;
     }
 
-
     onPointerMove(x, y) {
-        // Class Selection Slide
+        const layout = this.gameState.ui ? this.gameState.ui.layout : null;
+        if (!layout) return false;
+
+        // 悬停槽位检测
+        let hoveredSlot = null;
+        if (this.gameState.phase === 'energy' && layout.slots) {
+            for (const key of ['footwork', 'subjugation', 'goldenBell', 'range']) {
+                if (this.hitTestRect(x, y, layout.slots[key])) {
+                    hoveredSlot = key;
+                    break;
+                }
+            }
+        }
+        this.gameState.ui.hoveredSlot = hoveredSlot;
+
+        // 悬停棋盘格寻路轨迹预览
+        let hoveredTile = null;
+        if (this.gameState.phase === 'adventurer') {
+            const gx = Math.floor((x - GameConfig.GRID_OFFSET_X) / GameConfig.TILE_SIZE);
+            const gy = Math.floor((y - GameConfig.GRID_OFFSET_Y) / GameConfig.TILE_SIZE);
+            if (gx >= 0 && gx < this.gameState.grid.cols && gy >= 0 && gy < this.gameState.grid.rows) {
+                hoveredTile = { x: gx, y: gy };
+            }
+        }
+        this.gameState.ui.hoveredTile = hoveredTile;
+
+        this._updateCursorStyle(x, y, layout, hoveredSlot, hoveredTile);
+
         if (this.gameState.phase === 'class_selection' && this.gameState.ui.isSliding) {
-            // Optional: Visualize drag? For now just track end.
             return true;
         }
 
         if (!this.gameState.ui.draggingDiceId) return false;
+
         this.gameState.ui.dragX = x;
         this.gameState.ui.dragY = y;
+        if (this.drag && Math.hypot(x - this.drag.startX, y - this.drag.startY) > 10) {
+            this.drag.moved = true;
+        }
         return true;
     }
 
+    _updateCursorStyle(x, y, layout, hoveredSlot, hoveredTile) {
+        if (this.isWeChatGame || !this.canvas || !this.canvas.style) return;
+
+        if (this.gameState.ui.draggingDiceId) {
+            this.canvas.style.cursor = 'grabbing';
+            return;
+        }
+
+        let pointer = false;
+        if (this.gameState.ui.showHelpModal && layout.helpModal) {
+            const hm = layout.helpModal;
+            pointer = this.hitTestRect(x, y, hm.rulesTab)
+                || this.hitTestRect(x, y, hm.bestiaryTab)
+                || this.hitTestRect(x, y, hm.closeBtn);
+        } else if (this.gameState.phase === 'title' && layout.titleScreen) {
+            const ts = layout.titleScreen;
+            pointer = this.hitTestRect(x, y, ts.startBtn)
+                || this.hitTestRect(x, y, ts.helpBtn)
+                || this.hitTestRect(x, y, ts.audioBtn);
+        } else if (this.gameState.phase === 'class_selection' && layout.classSelection) {
+            const cl = layout.classSelection;
+            pointer = this.hitTestRect(x, y, cl.backBtn)
+                || this.hitTestRect(x, y, cl.helpBtn)
+                || this.hitTestRect(x, y, cl.confirmBtn)
+                || this.hitTestRect(x, y, cl.showcaseStage)
+                || Object.values(cl.icons).some(r => this.hitTestRect(x, y, r));
+        } else {
+            pointer = Boolean(hoveredSlot)
+                || (layout.topButtons && Object.values(layout.topButtons).some(r => this.hitTestRect(x, y, r)))
+                || this.hitTestRect(x, y, layout.skillButton)
+                || (this.gameState.phase === 'energy' && this.hitTestRect(x, y, layout.autoAssignBtn))
+                || (this.gameState.phase === 'energy' && Object.values(layout.dice).some(r => this.hitTestRect(x, y, r)))
+                || this.hitTestRect(x, y, layout.primaryButton);
+
+            if (!pointer && hoveredTile && this.gameState.phase === 'adventurer') {
+                const hasMonster = this.gameState.monsters.some(m => m.hp > 0 && m.x === hoveredTile.x && m.y === hoveredTile.y);
+                const reachable = this.turnSystem.findPathTo(hoveredTile.x, hoveredTile.y);
+                pointer = hasMonster || Boolean(reachable);
+            }
+        }
+
+        this.canvas.style.cursor = pointer ? 'pointer' : 'default';
+    }
+
     onPointerUp(x, y) {
-        // Class Selection Slide End
         if (this.gameState.phase === 'class_selection' && this.gameState.ui.isSliding) {
             this.gameState.ui.isSliding = false;
             const dx = x - this.gameState.ui.slideStartX;
             if (Math.abs(dx) > 50) {
-                // Swipe!
-                const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
                 let idx = this.gameState.ui.classSelectionIndex || 0;
-
-                if (dx > 0) { // Swipe Right -> Prev
-                    idx = (idx - 1 + classes.length) % classes.length;
-                } else { // Swipe Left -> Next
-                    idx = (idx + 1) % classes.length;
+                if (dx > 0) {
+                    idx = (idx - 1 + CLASS_ORDER.length) % CLASS_ORDER.length;
+                } else {
+                    idx = (idx + 1) % CLASS_ORDER.length;
                 }
                 this.gameState.ui.classSelectionIndex = idx;
-                console.log("Swiped to:", classes[idx]);
+                this.audioManager.play('click');
             }
             return true;
         }
@@ -1188,44 +1394,262 @@ export default class Main {
         const dieId = this.gameState.ui.draggingDiceId;
         if (!dieId) return false;
 
-        let assigned = false;
-
-        for (const key of Object.keys(this.uiComponents)) {
-            if (key === 'footwork' || key === 'subjugation' || key === 'goldenBell') {
-                const slotComp = this.uiComponents[key];
-                if (slotComp && slotComp.contains(x, y)) {
-                    assigned = this.turnSystem.assignDieToSlot(dieId, key);
-                    break;
-                }
-            }
-        }
-
-        if (!assigned) {
-            this.turnSystem.clearDieAssignment(dieId);
-        }
+        const layout = this.gameState.ui.layout;
+        const wasMoved = Boolean(this.drag && this.drag.moved);
+        const fromSlot = this.drag ? this.drag.fromAssignedSlot : null;
 
         this.gameState.ui.draggingDiceId = null;
         this.gameState.ui.dragX = 0;
         this.gameState.ui.dragY = 0;
         this.gameState.ui.dragOffsetX = 0;
         this.gameState.ui.dragOffsetY = 0;
+        this.drag = { dieId: null, startX: 0, startY: 0, moved: false, fromAssignedSlot: null };
 
+        if (!wasMoved) {
+            // 轻点而非拖拽
+            if (fromSlot) {
+                this.turnSystem.clearDieAssignment(dieId);
+                this.gameState.ui.selectedDiceId = null;
+            } else {
+                this.gameState.ui.selectedDiceId = (this.gameState.ui.selectedDiceId === dieId) ? null : dieId;
+                this.audioManager.play('click');
+            }
+            this.updateButtonStates();
+            return true;
+        }
+
+        // 拖拽释放：检测落点槽位（支持直接互换）
+        let targetSlot = null;
+        if (layout && layout.slots) {
+            for (const key of ['footwork', 'subjugation', 'goldenBell', 'range']) {
+                if (this.hitTestRect(x, y, layout.slots[key])) {
+                    targetSlot = key;
+                    break;
+                }
+            }
+        }
+
+        if (targetSlot) {
+            this.turnSystem.assignOrSwapDie(dieId, targetSlot);
+        } else {
+            this.turnSystem.clearDieAssignment(dieId);
+        }
+
+        this.gameState.ui.selectedDiceId = null;
         this.updateButtonStates();
-
         return true;
     }
 
-    handleTileClick(gx, gy) {
-        if (this.gameState.phase !== 'adventurer') return;
+    handleKeyDown(e) {
+        if (!e || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (this.audioManager) {
+            this.audioManager.unlock();
+        }
 
-        // Check if clicking on a monster to attack
-        const monster = this.gameState.monsters.find(m => m.x === gx && m.y === gy && m.hp > 0);
-        if (monster) {
-            this.turnSystem.attackMonster(monster.id);
+        const key = e.key;
+        const lower = key.toLowerCase();
+
+        // 秘典弹窗快捷键
+        if (this.gameState.ui.showHelpModal) {
+            if (key === 'Escape' || lower === 'h') {
+                e.preventDefault();
+                this.gameState.ui.showHelpModal = false;
+                this.audioManager.play('click');
+            } else if (key === 'Tab' || key === 'ArrowLeft' || key === 'ArrowRight') {
+                e.preventDefault();
+                this.gameState.ui.helpTab = this.gameState.ui.helpTab === 'rules' ? 'bestiary' : 'rules';
+                this.audioManager.play('click');
+            }
             return;
         }
 
+        if (lower === 'm') {
+            e.preventDefault();
+            this.toggleAudioMute();
+            return;
+        }
+
+        if (lower === 'h' || key === '?') {
+            e.preventDefault();
+            this.gameState.ui.showHelpModal = true;
+            this.audioManager.play('scroll_open');
+            return;
+        }
+
+        const phase = this.gameState.phase;
+
+        if (phase === 'title') {
+            if (key === 'Enter' || key === ' ') {
+                e.preventDefault();
+                this.gameState.phase = 'class_selection';
+                this.audioManager.play('scroll_open');
+            }
+            return;
+        }
+
+        if (phase === 'class_selection') {
+            if (key === 'ArrowLeft' || lower === 'a') {
+                e.preventDefault();
+                this.gameState.ui.classSelectionIndex = ((this.gameState.ui.classSelectionIndex || 0) - 1 + CLASS_ORDER.length) % CLASS_ORDER.length;
+                this.audioManager.play('click');
+            } else if (key === 'ArrowRight' || lower === 'd') {
+                e.preventDefault();
+                this.gameState.ui.classSelectionIndex = ((this.gameState.ui.classSelectionIndex || 0) + 1) % CLASS_ORDER.length;
+                this.audioManager.play('click');
+            } else if (['1', '2', '3', '4'].includes(key)) {
+                e.preventDefault();
+                this.gameState.ui.classSelectionIndex = Number(key) - 1;
+                this.audioManager.play('click');
+            } else if (key === 'Enter' || key === ' ') {
+                e.preventDefault();
+                const idx = this.gameState.ui.classSelectionIndex || 0;
+                this.verifyAndSelectClass(CLASS_ORDER[idx] || 'swordMaster');
+            } else if (key === 'Escape') {
+                e.preventDefault();
+                this.gameState.phase = 'title';
+                this.audioManager.play('click');
+            }
+            return;
+        }
+
+        if (phase === 'energy') {
+            if (['1', '2', '3'].includes(key)) {
+                e.preventDefault();
+                const dieId = `d${key}`;
+                const die = this.gameState.energyDice.find(d => d.id === dieId);
+                if (die) {
+                    if (die.assignedTo) {
+                        this.turnSystem.clearDieAssignment(dieId);
+                    } else {
+                        this.gameState.ui.selectedDiceId = (this.gameState.ui.selectedDiceId === dieId) ? null : dieId;
+                        this.audioManager.play('click');
+                    }
+                    this.updateButtonStates();
+                }
+                return;
+            }
+
+            const slotMap = { q: 'footwork', w: 'subjugation', e: 'goldenBell', r: 'range' };
+            if (slotMap[lower]) {
+                e.preventDefault();
+                const targetSlot = slotMap[lower];
+                const dieId = this.gameState.ui.selectedDiceId || (
+                    this.gameState.energyDice.filter(d => !d.assignedTo).sort((a, b) => b.value - a.value)[0]?.id
+                );
+                if (dieId) {
+                    this.turnSystem.assignOrSwapDie(dieId, targetSlot);
+                    this.gameState.ui.selectedDiceId = null;
+                    this.updateButtonStates();
+                }
+                return;
+            }
+
+            if (lower === 'a') {
+                e.preventDefault();
+                this.turnSystem.autoAssignDice();
+                this.gameState.ui.selectedDiceId = null;
+                this.updateButtonStates();
+                return;
+            }
+
+            if (lower === 'f') {
+                e.preventDefault();
+                this.turnSystem.useActiveSkill();
+                this.updateButtonStates();
+                return;
+            }
+
+            if (key === 'Enter' || key === ' ') {
+                e.preventDefault();
+                this.turnSystem.beginAdventurerPhase();
+                this.updateButtonStates();
+            }
+            return;
+        }
+
+        if (phase === 'adventurer') {
+            const dirMap = {
+                ArrowUp: [0, -1], w: [0, -1],
+                ArrowDown: [0, 1], s: [0, 1],
+                ArrowLeft: [-1, 0], a: [-1, 0],
+                ArrowRight: [1, 0], d: [1, 0]
+            };
+            const delta = dirMap[key] || dirMap[lower];
+            if (delta) {
+                e.preventDefault();
+                const tx = this.gameState.player.x + delta[0];
+                const ty = this.gameState.player.y + delta[1];
+                this.handleTileClick(tx, ty);
+                return;
+            }
+
+            if (lower === 'f') {
+                e.preventDefault();
+                this.turnSystem.useActiveSkill();
+                return;
+            }
+
+            if (key === 'Enter' || key === ' ') {
+                e.preventDefault();
+                this.endTurn();
+                this.updateButtonStates();
+            }
+            return;
+        }
+
+        if (phase === 'between_levels') {
+            if (!this.gameState.ui.upgradeMode) {
+                if (key === '1') this.applyBetweenLevelChoice('heal');
+                if (key === '2') this.applyBetweenLevelChoice('growth');
+            } else {
+                if (key === '1') this.applyBetweenLevelChoice('upg_speed');
+                if (key === '2') this.applyBetweenLevelChoice('upg_attack');
+                if (key === '3') this.applyBetweenLevelChoice('upg_defense');
+                if (key === '4') this.applyBetweenLevelChoice('upg_range');
+                if (key === 'Escape') {
+                    this.gameState.ui.upgradeMode = false;
+                    this.audioManager.play('click');
+                }
+            }
+            return;
+        }
+
+        if (phase === 'victory' || phase === 'game_over') {
+            if (key === 'Enter' || key === ' ' || lower === 'r') {
+                e.preventDefault();
+                this.restartCurrentClass();
+            } else if (key === 'Escape') {
+                e.preventDefault();
+                this.returnToClassSelection();
+            }
+        }
+    }
+
+    handleTileClick(gx, gy) {
         if (gx < 0 || gx >= this.gameState.grid.cols || gy < 0 || gy >= this.gameState.grid.rows) {
+            return;
+        }
+
+        const monster = this.gameState.monsters.find(m => m.x === gx && m.y === gy && m.hp > 0);
+
+        // 配骰阶段支持点击妖怪检视其射程与属性
+        if (this.gameState.phase === 'energy' || this.gameState.phase === 'rolling') {
+            if (monster) {
+                this.gameState.ui.inspectedMonsterId = (this.gameState.ui.inspectedMonsterId === monster.id)
+                    ? null
+                    : monster.id;
+                this.audioManager.play('click');
+            } else {
+                this.gameState.ui.inspectedMonsterId = null;
+            }
+            return;
+        }
+
+        if (this.gameState.phase !== 'adventurer') return;
+
+        if (monster) {
+            this.gameState.ui.inspectedMonsterId = monster.id;
+            this.turnSystem.attackMonster(monster.id);
             return;
         }
 
@@ -1234,94 +1658,134 @@ export default class Main {
 
     tryMoveTo(gx, gy) {
         const p = this.gameState.player;
-        if (p.isMoving) return false;
-        const dx = gx - p.x;
-        const dy = gy - p.y;
+        if (p.isMoving || this.gameState.phase !== 'adventurer') return false;
+        if (gx === p.x && gy === p.y) return false;
 
-        // Allow diagonal (distance handled by cost)
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return false;
-        if (dx === 0 && dy === 0) return false;
-
-        const cost = this.turnSystem.getMoveCost(p.x, p.y, gx, gy);
-        if (!isFinite(cost)) return false;
-
-        if (this.turnSystem.isBlocked(gx, gy)) {
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "无法移动！", type: 'error' });
+        const targetNode = this.turnSystem.findPathTo(gx, gy);
+        if (!targetNode) {
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                const blocked = this.turnSystem.isBlocked(gx, gy);
+                this.eventBus.emit('TOAST_SHOW', {
+                    message: blocked ? '石壁或妖邪阻路，无法通行！' : '轻功不足（直行耗2 · 斜行耗3）！',
+                    type: blocked ? 'error' : 'warning'
+                });
+            }
             return false;
         }
 
-        const ok = this.turnSystem.spendFootwork(cost);
-        if (!ok) {
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "移动力不足！", type: 'warning' });
-            return false;
-        }
+        const ok = this.turnSystem.spendFootwork(targetNode.cost);
+        if (!ok) return false;
 
-        const fromX = p.x;
-        const fromY = p.y;
+        const startX = p.x;
+        const startY = p.y;
+        const path = Array.isArray(targetNode.path) && targetNode.path.length > 0
+            ? targetNode.path
+            : [{ x: gx, y: gy }];
 
         p.x = gx;
         p.y = gy;
 
+        if (this.turnSystem) {
+            this.turnSystem.updateMonsterIntents();
+        }
+
+        const waypoints = [{ x: startX, y: startY }, ...path];
+        const stepCount = path.length;
+        const totalDuration = stepCount * PLAYER_STEP_DURATION;
+
         if (this.eventBus) {
             p.isMoving = true;
-            p.visualX = fromX;
-            p.visualY = fromY;
+            p.visualX = startX;
+            p.visualY = startY;
+            let lastEmittedStep = -1;
 
             if (this.spriteAnimationManager && p.spriteId) {
-                const perFrame = Math.max(50, Math.floor(PLAYER_MOVE_DURATION / 4));
-                this.spriteAnimationManager.playAnimation('player', p.spriteId, 'move', { duration: perFrame });
+                this.spriteAnimationManager.playAnimation('player', p.spriteId, 'move', { duration: 75, loop: true });
             }
 
             this.eventBus.emit('FX_ADD', {
                 type: 'player_move_step',
                 x: 0,
                 y: 0,
-                duration: PLAYER_MOVE_DURATION,
+                duration: totalDuration,
                 updateCallback: (progress) => {
-                    p.visualX = fromX + (gx - fromX) * progress;
-                    p.visualY = fromY + (gy - fromY) * progress;
+                    const scaled = Math.min(stepCount - 0.0001, progress * stepCount);
+                    const segIdx = Math.max(0, Math.floor(scaled));
+                    const localT = scaled - segIdx;
+                    const fromPt = waypoints[segIdx];
+                    const toPt = waypoints[segIdx + 1] || waypoints[waypoints.length - 1];
+
+                    p.visualX = fromPt.x + (toPt.x - fromPt.x) * localT;
+                    p.visualY = fromPt.y + (toPt.y - fromPt.y) * localT;
+
+                    if (segIdx > lastEmittedStep) {
+                        lastEmittedStep = segIdx;
+                        this.eventBus.emit('AUDIO_SFX', { name: 'step' });
+                        const ts = GameConfig.TILE_SIZE;
+                        this.eventBus.emit('FX_ADD', {
+                            type: 'dust',
+                            x: GameConfig.GRID_OFFSET_X + fromPt.x * ts + ts / 2,
+                            y: GameConfig.GRID_OFFSET_Y + fromPt.y * ts + ts - 18,
+                            duration: 280
+                        });
+                    }
                 },
                 onComplete: () => {
                     p.visualX = gx;
                     p.visualY = gy;
                     p.isMoving = false;
                     if (this.spriteAnimationManager && p.spriteId) {
-                        this.spriteAnimationManager.playAnimation('player', p.spriteId, 'idle');
+                        this.spriteAnimationManager.playAnimation('player', p.spriteId, 'idle', { loop: true });
+                    }
+                    if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
+                        this._checkExitTileArrival();
                     }
                 }
             });
         } else {
             p.visualX = gx;
             p.visualY = gy;
-        }
-
-        // Recalculate Monster Intents after move
-        if (this.turnSystem) {
-            this.turnSystem.updateMonsterIntents();
-        }
-
-        if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
-            if (this.gameState.monsters.some(m => m.hp > 0)) {
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "请先击败所有怪物！", type: 'warning' });
-                console.log("Must kill all monsters first!");
-                return true;
-            }
-
-            console.log("玩家到达出口，当前关卡:", this.gameState.levelIndex);
-            if (this.gameState.levelIndex >= 12) {
-                if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "胜利！", type: 'success' });
-                this.gameState.phase = 'victory';
-                console.log("GAME VICTORY!");
-                // Show victory screen?
-            } else {
-                console.log("设置阶段为 between_levels");
-                this.gameState.phase = 'between_levels';
+            if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
+                this._checkExitTileArrival();
             }
         }
 
         return true;
     }
 
+    _checkExitTileArrival() {
+        if (this.gameState.monsters.some(m => m.hp > 0)) {
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: '尚有妖邪盘踞，须尽数诛灭方可破卷！', type: 'warning' });
+            }
+            return false;
+        }
+        this._handleLevelExitReached();
+        return true;
+    }
+
+    _handleLevelExitReached() {
+        if (this.gameState.toastManager && typeof this.gameState.toastManager.clear === 'function') {
+            this.gameState.toastManager.clear();
+        }
+
+        if (this.gameState.levelIndex >= LevelData.length) {
+            this.recordRunEnd(true);
+            this.gameState.phase = 'victory';
+            if (this.audioManager) {
+                this.audioManager.setTheme('victory', this.gameState.levelIndex);
+                this.audioManager.play('victory');
+            }
+        } else {
+            this.gameState.phase = 'between_levels';
+            this.gameState.ui.upgradeMode = false;
+            if (this.audioManager) {
+                this.audioManager.play('level_clear');
+            }
+        }
+    }
 
     endTurn() {
         if (this.gameState.phase !== 'adventurer') return;

@@ -16,7 +16,7 @@ if (typeof state.ui.classSelectionIndex !== 'number') {
 
 // Test 2: Verify ClassData exists
 console.log("\n✓ Test 2: ClassData available");
-const classes = ['paladin', 'barbarian', 'ranger', 'wizard', 'rogue'];
+const classes = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
 for (const classId of classes) {
     if (!ClassData[classId]) {
         throw new Error(`ClassData missing for ${classId}`);

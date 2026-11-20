@@ -1,89 +1,205 @@
 /**
  * Canvas Rendering Utility Functions
- * Extracted from Renderer.js for reuse across components
+ * 古画诡境 · 像素阶梯框体与朱砂印章绘制工具集
  */
 
 import { GameConfig } from '../GameConfig.js';
 
 /**
- * Draw a rounded rectangle using quadratic curve
- * 
- * @param {CanvasRenderingContext2D} ctx - Canvas 2D rendering context
- * @param {number} x - Top-left x coordinate
- * @param {number} y - Top-left y coordinate
- * @param {number} w - Width of the rectangle
- * @param {number} h - Height of the rectangle
- * @param {number} r - Border radius (must be positive)
- * 
- * @example
- * // Draw a filled rounded rectangle
- * ctx.fillStyle = '#16213e';
- * drawRoundedRect(ctx, 10, 10, 100, 50, 12);
- * ctx.fill();
- * 
- * // Draw a stroked rounded rectangle
- * ctx.strokeStyle = '#d4af37';
- * ctx.lineWidth = 3;
- * drawRoundedRect(ctx, 10, 10, 100, 50, 12);
- * ctx.stroke();
+ * 像素阶梯切角路径（替代平滑圆角，呈现高对比度画卷木刻像素质感）
  */
-export function drawRoundedRect(ctx, x, y, w, h, r) {
+export function tracePixelSteppedPath(ctx, x, y, w, h, cut = 6) {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const c = Math.max(2, Math.min(Math.floor(Math.min(rw, rh) / 4), Math.round(cut)));
+
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.moveTo(rx + c, ry);
+    ctx.lineTo(rx + rw - c, ry);
+    ctx.lineTo(rx + rw - c, ry + c * 0.5);
+    ctx.lineTo(rx + rw, ry + c * 0.5);
+    ctx.lineTo(rx + rw, ry + rh - c * 0.5);
+    ctx.lineTo(rx + rw - c, ry + rh - c * 0.5);
+    ctx.lineTo(rx + rw - c, ry + rh);
+    ctx.lineTo(rx + c, ry + rh);
+    ctx.lineTo(rx + c, ry + rh - c * 0.5);
+    ctx.lineTo(rx, ry + rh - c * 0.5);
+    ctx.lineTo(rx, ry + c * 0.5);
+    ctx.lineTo(rx + c, ry + c * 0.5);
+    ctx.closePath();
 }
 
 /**
- * Draw a panel with double border (scroll-style appearance)
- *
- * The panel consists of:
- * - A dark background fill
- * - A 4px gold outer border
- * - A 1px light inner border (5px inset from outer)
- * - Optional title text centered at the top
- *
- * @param {CanvasRenderingContext2D} ctx - Canvas 2D rendering context
- * @param {number} x - Top-left x coordinate
- * @param {number} y - Top-left y coordinate
- * @param {number} w - Width of the panel
- * @param {number} h - Height of the panel
- * @param {string} [title] - Optional title text to display
- * @param {string} [innerBorderColor='#d7ccc8'] - Inner border color (light brown/cream)
- *
- * @example
- * // Draw a basic panel
- * drawPanel(ctx, 10, 10, 200, 150);
- *
- * // Draw a panel with title
- * drawPanel(ctx, 10, 10, 200, 150, 'Attributes');
- *
- * // Draw a panel with custom inner border color
- * drawPanel(ctx, 10, 10, 200, 150, 'Stats', '#b0bec5');
+ * 兼容旧接口：内部自动使用像素阶梯切角路径
  */
-export function drawPanel(ctx, x, y, w, h, title, innerBorderColor = '#d7ccc8') {
-    ctx.fillStyle = GameConfig.COLORS.UI_PANEL;
-    ctx.fillRect(x, y, w, h);
+export function drawRoundedRect(ctx, x, y, w, h, r = 8) {
+    tracePixelSteppedPath(ctx, x, y, w, h, Math.max(4, Math.min(10, Math.round(r * 0.7))));
+}
 
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = GameConfig.COLORS.UI_BORDER;
-    ctx.strokeRect(x, y, w, h);
+/**
+ * 绘制高质感像素阶梯牌匾/框体（固定硬阴影 + 双层金石描边 + 四角回纹钉）
+ */
+export function drawPixelPlaque(ctx, x, y, w, h, opts = {}) {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const {
+        bg = GameConfig.COLORS.UI_PANEL,
+        border = GameConfig.COLORS.UI_BORDER,
+        innerBorder = GameConfig.COLORS.UI_BORDER_SUB,
+        shadowColor = 'rgba(0, 0, 0, 0.55)',
+        shadowOffset = 4,
+        cut = 6,
+        borderWidth = 3,
+        cornerStuds = true
+    } = opts;
 
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = innerBorderColor;
-    ctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+    ctx.save();
+
+    if (shadowOffset > 0) {
+        ctx.fillStyle = shadowColor;
+        tracePixelSteppedPath(ctx, rx + 2, ry + shadowOffset, rw, rh, cut);
+        ctx.fill();
+    }
+
+    ctx.fillStyle = bg;
+    tracePixelSteppedPath(ctx, rx, ry, rw, rh, cut);
+    ctx.fill();
+
+    ctx.lineWidth = borderWidth;
+    ctx.strokeStyle = border;
+    tracePixelSteppedPath(ctx, rx, ry, rw, rh, cut);
+    ctx.stroke();
+
+    if (innerBorder && rw > 24 && rh > 24) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = innerBorder;
+        ctx.strokeRect(rx + 6, ry + 6, rw - 12, rh - 12);
+    }
+
+    if (cornerStuds && rw >= 80 && rh >= 48) {
+        ctx.fillStyle = border;
+        const inset = 9;
+        const s = 4;
+        ctx.fillRect(rx + inset, ry + inset, s, s);
+        ctx.fillRect(rx + rw - inset - s, ry + inset, s, s);
+        ctx.fillRect(rx + inset, ry + rh - inset - s, s, s);
+        ctx.fillRect(rx + rw - inset - s, ry + rh - inset - s, s, s);
+    }
+
+    ctx.restore();
+}
+
+/**
+ * 绘制传统双框古卷面板（兼容旧版 drawPanel 签名）
+ */
+export function drawPanel(ctx, x, y, w, h, title, innerBorderColor = '#6e5835') {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
+    drawPixelPlaque(ctx, rx, ry, rw, rh, {
+        bg: GameConfig.COLORS.UI_PANEL,
+        border: GameConfig.COLORS.UI_BORDER,
+        innerBorder: innerBorderColor,
+        cut: 8,
+        borderWidth: 3,
+        shadowOffset: 5
+    });
 
     if (title) {
-        ctx.fillStyle = GameConfig.COLORS.TEXT;
-        ctx.font = 'bold 16px "Songti SC"';
+        ctx.save();
+        ctx.fillStyle = 'rgba(223, 177, 91, 0.12)';
+        ctx.fillRect(rx + 7, ry + 7, rw - 14, 42);
+
+        ctx.strokeStyle = innerBorderColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx + 10, ry + 49);
+        ctx.lineTo(rx + rw - 10, ry + 49);
+        ctx.stroke();
+
+        ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+        ctx.font = `bold 26px ${GameConfig.FONTS.TITLE}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(title, x + w / 2, y + 20);
+        ctx.fillText(title, Math.round(rx + rw / 2), ry + 28);
+        ctx.restore();
     }
+}
+
+/**
+ * 绘制朱砂方印（用于门派徽记、封印、大捷盖章）
+ */
+export function drawCinnabarSeal(ctx, x, y, size, charText, bg = '#b82d20') {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rs = Math.round(size);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(rx + 2, ry + 3, rs, rs);
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(rx, ry, rs, rs);
+
+    ctx.strokeStyle = '#f6e7ce';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx + 3, ry + 3, rs - 6, rs - 6);
+
+    ctx.fillStyle = '#fff5e4';
+    ctx.font = `bold ${Math.round(rs * 0.56)}px ${GameConfig.FONTS.TITLE}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(charText, Math.round(rx + rs / 2), Math.round(ry + rs / 2 + 1));
+    ctx.restore();
+}
+
+/**
+ * 绘制清晰锐利的像素心形（道行血量格）
+ */
+export function drawPixelHeart(ctx, cx, cy, scale = 3, filled = true, fillColor = '#e55344') {
+    // 7x6 pixel heart matrix
+    const rows = [
+        '0110110',
+        '1111111',
+        '1111111',
+        '0111110',
+        '0011100',
+        '0001000'
+    ];
+    const s = Math.max(2, Math.round(scale));
+    const startX = Math.round(cx - (7 * s) / 2);
+    const startY = Math.round(cy - (6 * s) / 2);
+
+    ctx.save();
+    // 1px dark outline shadow
+    ctx.fillStyle = '#140c10';
+    for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < 7; c++) {
+            if (rows[r][c] === '1') {
+                ctx.fillRect(startX + c * s + 1, startY + r * s + 2, s, s);
+            }
+        }
+    }
+
+    ctx.fillStyle = filled ? fillColor : '#3a3242';
+    for (let r = 0; r < rows.length; r++) {
+        for (let c = 0; c < 7; c++) {
+            if (rows[r][c] === '1') {
+                ctx.fillRect(startX + c * s, startY + r * s, s, s);
+            }
+        }
+    }
+
+    // Highlight pixel on top-left lobe when filled
+    if (filled) {
+        ctx.fillStyle = '#ffaba0';
+        ctx.fillRect(startX + 1 * s, startY + 1 * s, s, s);
+    }
+    ctx.restore();
 }

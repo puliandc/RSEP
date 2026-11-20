@@ -1,7 +1,7 @@
 import { ClassSystem } from './ClassSystem.js';
 import { GameConfig } from './GameConfig.js';
 
-const MONSTER_MOVE_DURATION = 260;
+const MONSTER_MOVE_DURATION = 220;
 
 export class TurnSystem {
     constructor(gameState, eventBus = null) {
@@ -10,8 +10,6 @@ export class TurnSystem {
         this.classSystem = new ClassSystem(gameState, eventBus);
     }
 
-
-
     log(text, type = 'info') {
         if (!this.state.combatLog) this.state.combatLog = [];
         this.state.combatLog.push({ text, type, turn: this.state.levelIndex });
@@ -19,54 +17,61 @@ export class TurnSystem {
     }
 
     startTurn() {
-        this.log(`--- 回合开始 ---`, 'info');
+        if (this.state.stats) {
+            this.state.stats.turnsTaken = (this.state.stats.turnsTaken || 0) + 1;
+        }
+        this.log(`--- 第 ${this.state.stats ? this.state.stats.turnsTaken : 1} 回合 ---`, 'info');
         this.rollEnergyDice();
-        this.state.phase = 'rolling'; // Start with rolling animation
-        this.state.rollEndTime = Date.now() + 600; // 600ms roll
+        this.state.phase = 'rolling';
+        this.state.rollEndTime = Date.now() + 600;
 
         this.state.selectedTile = null;
+        if (this.state.ui) {
+            this.state.ui.selectedDiceId = null;
+        }
+
         this.state.turn.footworkTotal = this.state.player.baseSpeed;
         this.state.turn.footworkRemaining = this.state.player.baseSpeed;
         this.state.turn.subjugationTotal = this.state.player.baseAttack;
         this.state.turn.subjugationRemaining = this.state.player.baseAttack;
         this.state.turn.goldenBellTotal = this.state.player.baseDefense;
         this.state.turn.range = this.state.player.baseRange;
+        this.state.turn.rerollUsed = false;
+        this.state.turn.skillUsed = false;
 
         this.state.dice.speed = 0;
         this.state.dice.attack = 0;
         this.state.dice.defense = 0;
+        this.state.dice.range = 0;
 
-        // Reset turn flags
-        this.state.turn.skillUsed = this.state.turn.skillUsed || false;
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_roll' });
+        }
 
-        console.log('Turn Started (Rolling)...');
+        this.updateMonsterIntents();
     }
 
     update() {
         if (this.state.phase === 'rolling') {
             if (Date.now() >= this.state.rollEndTime) {
                 this.state.phase = 'energy';
-                console.log('Dice Settled:', this.state.energyDice.map(d => d.value));
+                this.updateMonsterIntents();
             }
         }
     }
 
     rollEnergyDice() {
-        // Check for saved die (Paladin skill)
         let dice = [];
         if (this.state.savedDie) {
-            dice.push({ ...this.state.savedDie, isSaved: true });
+            dice.push({ ...this.state.savedDie, id: 'd1', assignedTo: null, isSaved: true });
             this.state.savedDie = null;
 
             if (this.eventBus) {
-                this.eventBus.emit('TOAST_SHOW', { message: "【苦行僧】保留骰子生效", type: 'special' });
+                this.eventBus.emit('TOAST_SHOW', { message: '【御剑术】上回合金骰现世！', type: 'special' });
             }
 
-            // Roll 2 more
             dice.push({ id: 'd2', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
             dice.push({ id: 'd3', value: Math.floor(Math.random() * 6) + 1, assignedTo: null });
-            // re-id them to be safe?
-            dice[0].id = 'd1';
         } else {
             dice = [
                 { id: 'd1', value: Math.floor(Math.random() * 6) + 1, assignedTo: null },
@@ -75,55 +80,62 @@ export class TurnSystem {
             ];
         }
 
-        // Apply Class Mods via Hook
         dice = this.classSystem.onRollDice(dice);
 
         this.state.energyDice = dice;
-        this.log(`投掷点数: [${dice.map(d => d.value).join(', ')}]`, 'info');
+        if (this.state.stats) {
+            this.state.stats.diceRolled = (this.state.stats.diceRolled || 0) + 3;
+        }
+        this.log(`掷出气运骰: [${dice.map(d => d.value).join(', ')}]`, 'info');
     }
 
     assignDieToSlot(dieId, slotKey) {
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
 
-        // Check if assignment is allowed via ClassSystem Hook
-        if (!this.classSystem.canAssignTo(slotKey)) return false;
-
-        // Rule: Each slot can only have one die
-        const existingDie = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
-        if (existingDie) {
-            if (this.eventBus) {
-                this.eventBus.emit('TOAST_SHOW', { message: "每个属性框只能放一颗骰子！", type: "warning" });
+        if (!this.classSystem.canAssignTo(slotKey)) {
+            if (slotKey === 'range' && this.eventBus) {
+                const msg = this.state.player.class === 'maoshanDaoist'
+                    ? '本层【符箓】已使用，射程槽已封锁'
+                    : '唯【茅山道士】可引符入【射程】槽';
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: msg, type: 'warning' });
             }
             return false;
         }
 
-        // Capture previous values for animation
+        const existingDie = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
+        if (existingDie) {
+            if (this.eventBus) {
+                this.eventBus.emit('TOAST_SHOW', { message: '每个属性框只能放一颗骰子！', type: 'warning' });
+            }
+            return false;
+        }
+
         const prevVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
 
         die.assignedTo = slotKey;
         this.recomputeAllocations();
+        this.updateMonsterIntents();
 
-        // Capture new values
         const newVal = this.state.turn[slotKey === 'range' ? 'range' : (slotKey + 'Total')];
 
-        // Trigger Animation
-        if (this.eventBus && this.state.ui && this.state.ui.layout) {
-            const diff = newVal - prevVal;
-            if (diff > 0) {
-                // Find slot rect
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_assign', value: die.value });
+            if (this.state.ui && this.state.ui.layout && this.state.ui.layout.slots) {
+                const diff = newVal - prevVal;
                 const rect = this.state.ui.layout.slots[slotKey];
-                if (rect) {
+                if (diff > 0 && rect) {
                     const cx = rect.x + rect.w / 2;
-                    const cy = rect.y; // Spawn at top of slot
+                    const cy = rect.y + 34;
                     this.eventBus.emit('FX_ADD', {
                         type: 'text',
                         x: cx,
                         y: cy,
                         text: `+${diff}`,
-                        color: '#2ecc71',
-                        velocity: { y: -2 }, // Float up
-                        duration: 800
+                        color: GameConfig.COLORS.SUCCESS,
+                        velocity: { y: -0.85 },
+                        duration: 480
                     });
                 }
             }
@@ -132,11 +144,73 @@ export class TurnSystem {
         return true;
     }
 
+    assignOrSwapDie(dieId, slotKey) {
+        const die = this.state.energyDice.find(d => d.id === dieId);
+        if (!die) return false;
+
+        if (!this.classSystem.canAssignTo(slotKey)) {
+            return this.assignDieToSlot(dieId, slotKey);
+        }
+
+        const occupant = this.state.energyDice.find(d => d.assignedTo === slotKey && d.id !== dieId);
+        if (!occupant) {
+            return this.assignDieToSlot(dieId, slotKey);
+        }
+
+        const previousSlot = die.assignedTo || null;
+        occupant.assignedTo = previousSlot;
+        die.assignedTo = slotKey;
+        this.recomputeAllocations();
+        this.updateMonsterIntents();
+
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_swap' });
+        }
+        return true;
+    }
+
+    autoAssignDice() {
+        if (this.state.phase !== 'energy') return false;
+
+        const rangeDie = this.state.energyDice.find(d => d.assignedTo === 'range');
+        const pool = rangeDie
+            ? this.state.energyDice.filter(d => d.id !== rangeDie.id)
+            : [...this.state.energyDice];
+        const sorted = [...pool].sort((a, b) => b.value - a.value);
+        const rawThreat = this.calculateThreatPreview(0).totalAttack;
+
+        // 先更新射程以准确评估当前可击中妖物
+        this.recomputeAllocations();
+
+        let order = ['subjugation', 'footwork', 'goldenBell'];
+        if (rawThreat >= 6) {
+            order = ['goldenBell', 'subjugation', 'footwork'];
+        } else if (this.getMonstersInRange().length === 0) {
+            order = ['footwork', 'subjugation', 'goldenBell'];
+        }
+
+        sorted.forEach((die, idx) => {
+            die.assignedTo = order[idx] || 'footwork';
+        });
+
+        this.recomputeAllocations();
+        this.updateMonsterIntents();
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_assign', value: sorted[0] ? sorted[0].value : 5 });
+        }
+        return true;
+    }
+
     clearDieAssignment(dieId) {
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
+        const wasAssigned = Boolean(die.assignedTo);
         die.assignedTo = null;
         this.recomputeAllocations();
+        this.updateMonsterIntents();
+        if (wasAssigned && this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_clear' });
+        }
         return true;
     }
 
@@ -156,10 +230,12 @@ export class TurnSystem {
         this.state.dice.speed = footwork - this.state.player.baseSpeed;
         this.state.dice.attack = subjugation - this.state.player.baseAttack;
         this.state.dice.defense = goldenBell - this.state.player.baseDefense;
+        this.state.dice.range = range - this.state.player.baseRange;
 
         this.state.turn.footworkTotal = footwork;
         this.state.turn.subjugationTotal = subjugation;
         this.state.turn.goldenBellTotal = goldenBell;
+        this.state.turn.range = range;
 
         if (this.state.phase === 'adventurer') {
             this.state.turn.footworkRemaining = Math.min(this.state.turn.footworkRemaining, footwork);
@@ -171,29 +247,51 @@ export class TurnSystem {
     }
 
     beginAdventurerPhase() {
-        // Rule: Must assign all dice to different slots
-        const hasFootwork = this.state.energyDice.some(d => d.assignedTo === 'footwork');
-        const hasSubjugation = this.state.energyDice.some(d => d.assignedTo === 'subjugation');
-        const hasGoldenBell = this.state.energyDice.some(d => d.assignedTo === 'goldenBell');
-        const allAssigned = this.state.energyDice.every(d => d.assignedTo);
-
+        const allAssigned = this.state.energyDice.length > 0 && this.state.energyDice.every(d => d.assignedTo);
         if (!allAssigned) {
             if (this.eventBus) {
-                this.eventBus.emit('TOAST_SHOW', { message: "请先分配所有骰子！", type: "warning" });
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: '请先分配全部三颗气运骰！', type: 'warning' });
             }
             return false;
         }
 
-        if (!hasFootwork || !hasSubjugation || !hasGoldenBell) {
+        const assignedSlots = new Set(this.state.energyDice.map(d => d.assignedTo));
+        const hasRange = assignedSlots.has('range');
+        const hasFootwork = assignedSlots.has('footwork');
+        const hasSubjugation = assignedSlots.has('subjugation');
+        const hasGoldenBell = assignedSlots.has('goldenBell');
+
+        if (hasRange) {
+            if (this.state.player.class !== 'maoshanDaoist' || this.state.levelSkillUsed || assignedSlots.size < 3) {
+                if (this.eventBus) {
+                    this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                    this.eventBus.emit('TOAST_SHOW', { message: '射程分配无效！', type: 'warning' });
+                }
+                return false;
+            }
+            this.state.levelSkillUsed = true;
+            this.state.stats.skillsUsed = (this.state.stats.skillsUsed || 0) + 1;
+        } else if (!hasFootwork || !hasSubjugation || !hasGoldenBell) {
             if (this.eventBus) {
-                this.eventBus.emit('TOAST_SHOW', { message: "每个属性框必须放一颗骰子！", type: "warning" });
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: '每个属性槽必须各放一颗骰子！', type: 'warning' });
             }
             return false;
         }
 
+        this.recomputeAllocations();
         this.state.phase = 'adventurer';
         this.state.turn.footworkRemaining = this.state.turn.footworkTotal;
         this.state.turn.subjugationRemaining = this.state.turn.subjugationTotal;
+        if (this.state.ui) {
+            this.state.ui.selectedDiceId = null;
+        }
+
+        this.updateMonsterIntents();
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'turn_begin' });
+        }
         return true;
     }
 
@@ -215,30 +313,29 @@ export class TurnSystem {
         const dx = Math.abs(toX - fromX);
         const dy = Math.abs(toY - fromY);
         if (dx === 0 && dy === 0) return 0;
-        if (dx > 1 || dy > 1) return Infinity; // Only adjacent moves allowed for one step
+        if (dx > 1 || dy > 1) return Infinity;
 
-        // Orthogonal = 2, Diagonal = 3
         if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) return 2;
         if (dx === 1 && dy === 1) return 3;
 
         return Infinity;
     }
 
-    isBlockedByWall(x, y) {
-        if (x < 0 || y < 0 || x >= this.state.grid.cols || y >= this.state.grid.rows) return true;
-        if (this.state.walls.some(w => w.x === x && w.y === y)) return true;
+    isBlockedByWall(x, y, walls = null, grid = null) {
+        const g = grid || this.state.grid;
+        const wList = walls || this.state.walls;
+        if (x < 0 || y < 0 || x >= g.cols || y >= g.rows) return true;
+        if (wList.some(w => w.x === x && w.y === y)) return true;
         return false;
     }
 
     isBlocked(x, y) {
         if (this.isBlockedByWall(x, y)) return true;
         if (this.state.monsters.some(m => m.hp > 0 && m.x === x && m.y === y)) return true;
-        // Player also blocks movement
         if (this.state.player.x === x && this.state.player.y === y) return true;
         return false;
     }
 
-    // Brensenham-like line check for Grid
     hasLineOfSight(x0, y0, x1, y1) {
         let dx = Math.abs(x1 - x0);
         let dy = Math.abs(y1 - y0);
@@ -252,11 +349,7 @@ export class TurnSystem {
         while (true) {
             if (x === x1 && y === y1) break;
 
-            // Check blockage (ignoring start/end for simplicity, but walls block)
-            // But detailed wall check: if we hit a wall mid-path, it's blocked.
-            // Note: Start tile is trivially clear (player is there).
-
-            if (x !== x0 || y !== y0) { // Don't check start
+            if (x !== x0 || y !== y0) {
                 if (this.state.walls.some(w => w.x === x && w.y === y)) return false;
             }
 
@@ -273,102 +366,159 @@ export class TurnSystem {
 
         return this.state.monsters.filter(m => {
             if (m.hp <= 0) return false;
-            // Chebyshev distance for grid range usually, or Manhattan? 
-            // GDD says "Range" usually implies radius. In grids often Chebyshev (King's move).
-            // Let's stick to Chebyshev (max(dx, dy)) for "Range 1" meaning adjacent including diagonal?
-            // "Straight or Diagonal" movement implies Chebyshev connectivity.
-            // BUT "One Card Dungeon" uses Manhattan for movement range usually? No, it uses energy.
-            // Let's assume Range represents "number of tiles away in any direction", so Chebyshev.
             const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
             if (dist > range) return false;
             return this.hasLineOfSight(p.x, p.y, m.x, m.y);
         });
     }
 
-    attackMonster(monsterId) {
+    attackMonster(monsterIdOrObj) {
         if (this.state.phase !== 'adventurer') return false;
 
-        const monster = this.state.monsters.find(m => m.id === monsterId);
+        const targetId = (monsterIdOrObj && typeof monsterIdOrObj === 'object') ? monsterIdOrObj.id : monsterIdOrObj;
+        const monster = this.state.monsters.find(m => m.id === targetId);
         if (!monster || monster.hp <= 0) return false;
 
-        // Verify Range & LOS
         const p = this.state.player;
         const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
         if (dist > this.state.turn.range) {
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "敌人不在射程内！", type: 'warning' });
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: `超出射程（当前射程 ${this.state.turn.range}）！`, type: 'warning' });
+            }
             return false;
         }
         if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) {
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "无法瞄准目标！", type: 'error' });
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: '石壁阻挡视线，无法锁定！', type: 'error' });
+            }
             return false;
         }
 
-        // Cost = Monster Defense
         const cost = Math.max(0, monster.defense);
-        // If monster has 0 defense, cost is 0? Usually min 1? 
-        // GDD says "Spend points equal to defense". If Def 0, it's free? 
-        // Let's assume standard is spend whatever Def is. If Def is 0, weak monsters die easily.
-        // But usually "Attack" stat is spent.
-
         if (this.state.turn.subjugationRemaining < cost) {
-            console.log("Not enough Attack points");
-            if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: "攻击点数不足！", type: 'error' });
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
+                this.eventBus.emit('TOAST_SHOW', { message: `破防不足（需 ${cost} 点降伏，当前剩 ${this.state.turn.subjugationRemaining}）`, type: 'error' });
+            }
             return false;
         }
 
-        // 攻击点数足够 - 执行攻击
         this.spendSubjugation(cost);
         monster.hp = Math.max(0, monster.hp - 1);
+        const killed = monster.hp === 0;
+
+        if (this.state.stats) {
+            this.state.stats.totalDamageDealt = (this.state.stats.totalDamageDealt || 0) + 1;
+            if (killed) {
+                this.state.stats.monstersSlain = (this.state.stats.monstersSlain || 0) + 1;
+            }
+        }
 
         if (this.state.spriteAnimationManager && this.state.player.spriteId) {
             this.state.spriteAnimationManager.playAnimation('player', this.state.player.spriteId, 'attack');
         }
-        if (this.state.spriteAnimationManager && monster.spriteId) {
+        if (this.state.spriteAnimationManager && monster.spriteId && !killed) {
             this.state.spriteAnimationManager.playAnimation(monster.id, monster.spriteId, 'hit');
         }
 
-        const mName = monster.name || '怪物';
-        this.log(`攻击 ${mName}，造成 1 点伤害`, 'attack');
-        if (this.eventBus) this.eventBus.emit('TOAST_SHOW', { message: `击中 ${mName}！`, type: 'success' });
+        const mName = monster.name || '妖物';
+        this.log(killed ? `斩灭 ${mName}！` : `重创 ${mName} (-1 血)`, 'attack');
 
-        // Monster Hit Animation
         if (this.eventBus) {
+            const attackSfxMap = {
+                swordMaster: 'attack_sword',
+                xingtianWarrior: 'attack_axe',
+                maoshanDaoist: 'attack_talisman',
+                geomancer: 'attack_compass'
+            };
+            this.eventBus.emit('AUDIO_SFX', { name: attackSfxMap[p.class] || 'attack_sword' });
+            setTimeout(() => {
+                if (this.eventBus) {
+                    this.eventBus.emit('AUDIO_SFX', { name: killed ? 'monster_kill' : 'monster_hit' });
+                }
+            }, 90);
+
             const ts = GameConfig.TILE_SIZE;
+            const px = GameConfig.GRID_OFFSET_X + p.x * ts + ts / 2;
+            const py = GameConfig.GRID_OFFSET_Y + p.y * ts + ts / 2;
             const mx = GameConfig.GRID_OFFSET_X + monster.x * ts + ts / 2;
             const my = GameConfig.GRID_OFFSET_Y + monster.y * ts + ts / 2;
-            this.eventBus.emit('FX_ADD', {
-                type: 'text',
-                x: mx,
-                y: my,
-                text: "-1",
-                color: GameConfig.COLORS.ATTACK,
-                velocity: { y: -2 },
-                duration: 1000
-            });
-            this.eventBus.emit('FX_ADD', { type: 'burst', x: mx, y: my, color: GameConfig.COLORS.ATTACK });
 
-            // 添加随机角度的剑气特效
+            if (dist > 1) {
+                this.eventBus.emit('FX_ADD', {
+                    type: 'projectile',
+                    x: px,
+                    y: py,
+                    targetX: mx,
+                    targetY: my,
+                    classId: p.class || 'swordMaster',
+                    duration: 180
+                });
+            }
+
             this.eventBus.emit('FX_ADD', {
                 type: 'slash',
                 x: mx,
                 y: my,
-                angle: Math.random() * Math.PI * 2,
-                size: 50,
-                duration: 400
+                classId: p.class || 'swordMaster',
+                angle: Math.atan2(my - py, mx - px),
+                size: killed ? 62 : 46,
+                duration: 360
             });
+
+            this.eventBus.emit('FX_ADD', {
+                type: 'burst',
+                x: mx,
+                y: my,
+                color: killed ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.ATTACK,
+                count: killed ? 14 : 8,
+                duration: killed ? 520 : 340
+            });
+
+            this.eventBus.emit('FX_ADD', {
+                type: 'text',
+                x: mx,
+                y: my - 14,
+                text: killed ? '斩灭！' : '-1',
+                color: killed ? '#ffe066' : '#ffffff',
+                duration: 920
+            });
+
+            if (killed) {
+                this.eventBus.emit('FX_ADD', {
+                    type: 'ink_dissolve',
+                    x: mx,
+                    y: my,
+                    duration: 560
+                });
+                const remainingAlive = this.state.monsters.filter(m => m.hp > 0).length;
+                if (remainingAlive === 0) {
+                    this.eventBus.emit('TOAST_SHOW', { message: '群妖尽诛！画卷出口封印已解！', type: 'success' });
+                } else {
+                    this.eventBus.emit('TOAST_SHOW', { message: `斩灭 ${mName}！`, type: 'success' });
+                }
+            }
+
+            if (this.state.ui) {
+                this.state.ui.screenShakeUntil = Date.now() + (killed ? 220 : 120);
+                this.state.ui.screenShakeMag = killed ? 6 : 3;
+                if (killed && this.state.ui.inspectedMonsterId === monster.id) {
+                    this.state.ui.inspectedMonsterId = null;
+                }
+            }
         }
 
-        console.log(`Attacked monster ${monster.name}, HP left: ${monster.hp}`);
+        this.updateMonsterIntents();
         return true;
     }
 
     executeEndTurn() {
         if (this.state.phase !== 'adventurer') return false;
 
-        // Class-specific End Turn hook (e.g. Paladin saving dice)
         this.classSystem.onTurnEnd();
 
-        // Initialize monster movement animation
         this.state.phase = 'monster_move';
         this.startMonsterMovement();
         return true;
@@ -391,51 +541,41 @@ export class TurnSystem {
         }
     }
 
-    generateMonsterMovePaths() {
-        const player = this.state.player;
-
-        // Track tiles that will be occupied at the end of the movement phase
-        // Initial state: all alive monsters are at their current positions
+    _computeSimulatedMonsterPositions(playerX, playerY) {
         const occupiedTiles = new Set();
         this.state.monsters.forEach(m => {
             if (m.hp > 0) occupiedTiles.add(`${m.x},${m.y}`);
         });
-        // Player always occupies their tile
-        occupiedTiles.add(`${player.x},${player.y}`);
+        occupiedTiles.add(`${playerX},${playerY}`);
+
+        const results = [];
 
         for (const monster of this.state.monsters) {
             if (monster.hp <= 0) continue;
 
-            // Remove current monster from occupied to allow it to "stay" in place if needed
             occupiedTiles.delete(`${monster.x},${monster.y}`);
 
             const speed = monster.speed || 4;
-            // Get all reachable positions, passing through other monsters (but not walls)
-            const reachablePositions = this.getReachablePositions(monster.x, monster.y, speed, true);
-
-            // Filter out positions currently occupied by OTHER monsters (or soon-to-be-occupied)
+            const reachablePositions = this.getReachablePositions(monster.x, monster.y, speed, true, playerX, playerY);
             const availablePositions = reachablePositions.filter(pos => !occupiedTiles.has(`${pos.x},${pos.y}`));
-            // Add current position as an option
             availablePositions.push({ x: monster.x, y: monster.y, cost: 0 });
 
             let bestMove = null;
             const maxRange = monster.range;
 
-            // 1. First priority: Max range with LOS
             const firstPriority = availablePositions.filter(pos => {
-                const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
-                return dist === maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+                const dist = Math.max(Math.abs(pos.x - playerX), Math.abs(pos.y - playerY));
+                return dist === maxRange && this.hasLineOfSight(pos.x, pos.y, playerX, playerY);
             });
 
             if (firstPriority.length > 0) {
                 bestMove = firstPriority.reduce((prev, curr) => curr.cost < prev.cost ? curr : prev);
             }
 
-            // 2. Second priority: Any range <= maxRange with LOS
             if (!bestMove) {
                 const secondPriority = availablePositions.filter(pos => {
-                    const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
-                    return dist <= maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
+                    const dist = Math.max(Math.abs(pos.x - playerX), Math.abs(pos.y - playerY));
+                    return dist <= maxRange && this.hasLineOfSight(pos.x, pos.y, playerX, playerY);
                 });
 
                 if (secondPriority.length > 0) {
@@ -443,11 +583,10 @@ export class TurnSystem {
                 }
             }
 
-            // 3. Third priority: Move closer to player
             if (!bestMove && availablePositions.length > 0) {
                 bestMove = availablePositions.reduce((best, current) => {
-                    const dist = Math.max(Math.abs(current.x - player.x), Math.abs(current.y - player.y));
-                    const bestDist = Math.max(Math.abs(best.x - player.x), Math.abs(best.y - player.y));
+                    const dist = Math.max(Math.abs(current.x - playerX), Math.abs(current.y - playerY));
+                    const bestDist = Math.max(Math.abs(best.x - playerX), Math.abs(best.y - playerY));
 
                     if (dist < bestDist) return current;
                     if (dist === bestDist) return current.cost < best.cost ? current : best;
@@ -455,24 +594,25 @@ export class TurnSystem {
                 });
             }
 
-            if (bestMove) {
-                // Book this tile
-                occupiedTiles.add(`${bestMove.x},${bestMove.y}`);
+            const finalX = bestMove ? bestMove.x : monster.x;
+            const finalY = bestMove ? bestMove.y : monster.y;
+            occupiedTiles.add(`${finalX},${finalY}`);
 
-                if (bestMove.x !== monster.x || bestMove.y !== monster.y) {
-                    this.monsterMoveQueue.push({
-                        monster: monster,
-                        fromX: monster.x,
-                        fromY: monster.y,
-                        toX: bestMove.x,
-                        toY: bestMove.y
-                    });
-                }
-            } else {
-                // If it can't move, it stays and re-books its original tile
-                occupiedTiles.add(`${monster.x},${monster.y}`);
-            }
+            results.push({
+                monster,
+                fromX: monster.x,
+                fromY: monster.y,
+                toX: finalX,
+                toY: finalY
+            });
         }
+
+        return results;
+    }
+
+    generateMonsterMovePaths() {
+        const moves = this._computeSimulatedMonsterPositions(this.state.player.x, this.state.player.y);
+        this.monsterMoveQueue = moves.filter(m => m.toX !== m.fromX || m.toY !== m.fromY);
     }
 
     processNextMonsterMove() {
@@ -485,8 +625,9 @@ export class TurnSystem {
         const duration = MONSTER_MOVE_DURATION;
 
         if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'step' });
             if (this.state.spriteAnimationManager && move.monster.spriteId) {
-                const perFrame = Math.max(50, Math.floor(MONSTER_MOVE_DURATION / 4));
+                const perFrame = Math.max(45, Math.floor(MONSTER_MOVE_DURATION / 4));
                 this.state.spriteAnimationManager.playAnimation(move.monster.id, move.monster.spriteId, 'move', { duration: perFrame });
             }
             this.eventBus.emit('FX_ADD', {
@@ -516,120 +657,67 @@ export class TurnSystem {
     }
 
     executeMonsterMovement() {
-        const player = this.state.player;
-        const occupiedTiles = new Set();
-        this.state.monsters.forEach(m => {
-            if (m.hp > 0) occupiedTiles.add(`${m.x},${m.y}`);
-        });
-        occupiedTiles.add(`${player.x},${player.y}`);
-
-        for (const monster of this.state.monsters) {
-            if (monster.hp <= 0) continue;
-
-            occupiedTiles.delete(`${monster.x},${monster.y}`);
-
-            const speed = monster.speed || 4;
-            const reachablePositions = this.getReachablePositions(monster.x, monster.y, speed, true);
-            const availablePositions = reachablePositions.filter(pos => !occupiedTiles.has(`${pos.x},${pos.y}`));
-            availablePositions.push({ x: monster.x, y: monster.y, cost: 0 });
-
-            let bestMove = null;
-            const maxRange = monster.range;
-
-            const firstPriority = availablePositions.filter(pos => {
-                const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
-                return dist === maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
-            });
-
-            if (firstPriority.length > 0) {
-                bestMove = firstPriority.reduce((prev, curr) => curr.cost < prev.cost ? curr : prev);
-            }
-
-            if (!bestMove) {
-                const secondPriority = availablePositions.filter(pos => {
-                    const dist = Math.max(Math.abs(pos.x - player.x), Math.abs(pos.y - player.y));
-                    return dist <= maxRange && this.hasLineOfSight(pos.x, pos.y, player.x, player.y);
-                });
-                if (secondPriority.length > 0) {
-                    bestMove = secondPriority.reduce((prev, curr) => curr.cost < prev.cost ? curr : prev);
-                }
-            }
-
-            if (!bestMove && availablePositions.length > 0) {
-                bestMove = availablePositions.reduce((best, current) => {
-                    const dist = Math.max(Math.abs(current.x - player.x), Math.abs(current.y - player.y));
-                    const bestDist = Math.max(Math.abs(best.x - player.x), Math.abs(best.y - player.y));
-                    if (dist < bestDist) return current;
-                    if (dist === bestDist) return current.cost < best.cost ? current : best;
-                    return best;
-                });
-            }
-
-            if (bestMove) {
-                occupiedTiles.add(`${bestMove.x},${bestMove.y}`);
-                monster.x = bestMove.x;
-                monster.y = bestMove.y;
-                monster.visualX = monster.x;
-                monster.visualY = monster.y;
-            } else {
-                occupiedTiles.add(`${monster.x},${monster.y}`);
-            }
+        const moves = this._computeSimulatedMonsterPositions(this.state.player.x, this.state.player.y);
+        for (const m of moves) {
+            m.monster.x = m.toX;
+            m.monster.y = m.toY;
+            m.monster.visualX = m.toX;
+            m.monster.visualY = m.toY;
         }
     }
 
-    // 计算从起点开始，在速度限制内的所有可达位置
-    getReachablePositions(startX, startY, maxSpeed, canPassMonsters = false) {
-        const positions = [];
-        const visited = new Set();
+    getReachablePositions(startX, startY, maxSpeed, canPassMonsters = false, playerX = null, playerY = null) {
+        const px = playerX !== null ? playerX : this.state.player.x;
+        const py = playerY !== null ? playerY : this.state.player.y;
+        const bestCosts = new Map();
+        const bestMap = new Map();
         const queue = [{ x: startX, y: startY, cost: 0 }];
 
-        visited.add(`${startX},${startY}`);
+        bestCosts.set(`${startX},${startY}`, 0);
+
+        const directions = [
+            { dx: 1, dy: 0, cost: 2 },
+            { dx: -1, dy: 0, cost: 2 },
+            { dx: 0, dy: 1, cost: 2 },
+            { dx: 0, dy: -1, cost: 2 },
+            { dx: 1, dy: 1, cost: 3 },
+            { dx: 1, dy: -1, cost: 3 },
+            { dx: -1, dy: 1, cost: 3 },
+            { dx: -1, dy: -1, cost: 3 }
+        ];
 
         while (queue.length > 0) {
+            queue.sort((a, b) => a.cost - b.cost);
             const current = queue.shift();
 
-            // 生成所有可能的相邻位置
-            const directions = [
-                { dx: 1, dy: 0, cost: 2 },   // 右
-                { dx: -1, dy: 0, cost: 2 },  // 左
-                { dx: 0, dy: 1, cost: 2 },   // 下
-                { dx: 0, dy: -1, cost: 2 },  // 上
-                { dx: 1, dy: 1, cost: 3 },   // 右下
-                { dx: 1, dy: -1, cost: 3 },  // 右上
-                { dx: -1, dy: 1, cost: 3 },  // 左下
-                { dx: -1, dy: -1, cost: 3 }  // 左上
-            ];
+            const curKey = `${current.x},${current.y}`;
+            if (current.cost > (bestCosts.get(curKey) ?? Infinity)) continue;
 
             for (const dir of directions) {
                 const newX = current.x + dir.dx;
                 const newY = current.y + dir.dy;
                 const newCost = current.cost + dir.cost;
 
-                if (this.isBlockedByWall(newX, newY)) continue;
-
-                // If not allowed to pass monsters, check isBlocked
-                if (!canPassMonsters && this.isBlocked(newX, newY)) continue;
-
-                // Even if passMonsters is true, we still can't pass THROUGH the player
-                if (this.state.player.x === newX && this.state.player.y === newY) continue;
-
                 if (newCost > maxSpeed) continue;
+                if (this.isBlockedByWall(newX, newY)) continue;
+                if (!canPassMonsters && this.isBlocked(newX, newY)) continue;
+                if (px === newX && py === newY) continue;
 
                 const key = `${newX},${newY}`;
-                if (!visited.has(key)) {
-                    visited.add(key);
-                    const newPos = { x: newX, y: newY, cost: newCost };
-                    queue.push(newPos);
-                    positions.push(newPos);
+                const prevBest = bestCosts.get(key);
+                if (prevBest === undefined || newCost < prevBest) {
+                    bestCosts.set(key, newCost);
+                    const entry = { x: newX, y: newY, cost: newCost };
+                    bestMap.set(key, entry);
+                    queue.push(entry);
                 }
             }
         }
 
-        return positions;
+        return Array.from(bestMap.values());
     }
 
     executeMonsterAttack() {
-        // ... existing code ...
         const player = this.state.player;
         let totalAttack = 0;
         const attackingMonsters = [];
@@ -648,7 +736,10 @@ export class TurnSystem {
         if (totalAttack > 0) {
             const def = Math.max(1, this.state.turn.goldenBellTotal);
             const damage = Math.floor(totalAttack / def);
-            console.log(`Monster Attack! Total: ${totalAttack}, Def: ${def}, Dmg: ${damage}`);
+            const blocked = Math.max(0, totalAttack - damage * def);
+            if (this.state.stats) {
+                this.state.stats.totalDamageBlocked = (this.state.stats.totalDamageBlocked || 0) + (damage === 0 ? totalAttack : blocked);
+            }
 
             if (this.state.spriteAnimationManager) {
                 for (const monster of attackingMonsters) {
@@ -656,73 +747,108 @@ export class TurnSystem {
                         this.state.spriteAnimationManager.playAnimation(monster.id, monster.spriteId, 'attack');
                     }
                 }
-                if (player.spriteId) {
+                if (player.spriteId && damage > 0) {
                     this.state.spriteAnimationManager.playAnimation('player', player.spriteId, 'hit');
                 }
             }
 
-            // 无论是否造成伤害，都显示攻击提示
             if (this.state.player.hp > 0) {
                 if (damage > 0) {
                     this.state.player.hp = Math.max(0, this.state.player.hp - damage);
-                    this.log(`受到攻击，失去 ${damage} 点体力`, 'damage');
+                    this.log(`群妖合击 ${totalAttack} ÷ 护体 ${def} → 损道行 ${damage} 点`, 'damage');
                 } else {
-                    this.log(`受到攻击，未失去体力`, 'info');
+                    this.log(`群妖合击 ${totalAttack} ÷ 护体 ${def} → 金钟无伤！`, 'info');
                 }
 
-                // Player Hit Animation
                 if (this.eventBus) {
                     const ts = GameConfig.TILE_SIZE;
                     const px = GameConfig.GRID_OFFSET_X + player.x * ts + ts / 2;
                     const py = GameConfig.GRID_OFFSET_Y + player.y * ts + ts / 2;
-                    this.eventBus.emit('FX_ADD', {
-                        type: 'text',
-                        x: px,
-                        y: py,
-                        text: `-${damage}`,
-                        color: GameConfig.COLORS.PLAYER_HP,
-                        velocity: { y: -2 },
-                        duration: 1500
-                    });
-                    this.eventBus.emit('FX_ADD', { type: 'burst', x: px, y: py, color: GameConfig.COLORS.DANGER });
-                }
 
-                // 显示toast提示
-                if (this.eventBus) {
+                    for (const m of attackingMonsters) {
+                        const mx = GameConfig.GRID_OFFSET_X + m.x * ts + ts / 2;
+                        const my = GameConfig.GRID_OFFSET_Y + m.y * ts + ts / 2;
+                        this.eventBus.emit('FX_ADD', {
+                            type: 'monster_beam',
+                            x: mx,
+                            y: my,
+                            targetX: px,
+                            targetY: py,
+                            duration: 380
+                        });
+                    }
+
                     if (damage > 0) {
-                        this.eventBus.emit('TOAST_SHOW', { message: `受到 ${totalAttack} 点攻击，失去 ${damage} 点体力`, type: 'error' });
+                        this.eventBus.emit('AUDIO_SFX', { name: 'player_hit' });
+                        this.eventBus.emit('FX_ADD', {
+                            type: 'text',
+                            x: px,
+                            y: py - 12,
+                            text: `-${damage} 道行`,
+                            color: GameConfig.COLORS.DANGER,
+                            duration: 1250
+                        });
+                        this.eventBus.emit('FX_ADD', { type: 'burst', x: px, y: py, color: GameConfig.COLORS.DANGER, count: 12 });
+                        this.eventBus.emit('TOAST_SHOW', { message: `受 ${totalAttack} 点合击（护体 ${def}），损 ${damage} 点道行！`, type: 'error' });
+                        if (this.state.ui) {
+                            this.state.ui.screenShakeUntil = Date.now() + 260;
+                            this.state.ui.screenShakeMag = 8;
+                        }
                     } else {
-                        this.eventBus.emit('TOAST_SHOW', { message: `受到 ${totalAttack} 点攻击，未失去体力`, type: 'info' });
+                        this.eventBus.emit('AUDIO_SFX', { name: 'player_block' });
+                        this.eventBus.emit('FX_ADD', {
+                            type: 'shield_ring',
+                            x: px,
+                            y: py,
+                            duration: 550
+                        });
+                        this.eventBus.emit('FX_ADD', {
+                            type: 'text',
+                            x: px,
+                            y: py - 12,
+                            text: '金钟免伤！',
+                            color: GameConfig.COLORS.INFO,
+                            duration: 1100
+                        });
+                        this.eventBus.emit('TOAST_SHOW', { message: `护体 ${def} 完美化解 ${totalAttack} 点妖袭！`, type: 'info' });
                     }
                 }
             }
         }
 
         if (this.state.player.hp <= 0) {
-            console.log("Player Died!");
             this.state.phase = 'game_over';
+            if (this.eventBus) {
+                this.eventBus.emit('AUDIO_SFX', { name: 'gameover' });
+                this.eventBus.emit('GAME_OVER', {});
+            }
         } else {
             this.startTurn();
         }
     }
 
     useActiveSkill() {
-        // Delegate to ClassSystem
-        return this.classSystem.useActiveSkill(
+        const ok = this.classSystem.useActiveSkill(
             () => this.rollEnergyDice(),
             () => this.recomputeAllocations()
         );
+        this.updateMonsterIntents();
+        return ok;
     }
 
     getReachableTiles() {
         if (this.state.phase !== 'adventurer') return [];
+        const maxFootwork = this.state.turn.footworkRemaining;
+        if (maxFootwork < 2) return [];
 
         const startX = this.state.player.x;
         const startY = this.state.player.y;
-        const reachable = [];
 
-        // Generate neighbors (only immediate adjacent tiles)
-        // Offsets for 8 directions
+        const bestCosts = new Map();
+        const results = new Map();
+        const queue = [{ x: startX, y: startY, cost: 0, path: [] }];
+        bestCosts.set(`${startX},${startY}`, 0);
+
         const offsets = [
             { dx: 1, dy: 0, c: 2 }, { dx: -1, dy: 0, c: 2 },
             { dx: 0, dy: 1, c: 2 }, { dx: 0, dy: -1, c: 2 },
@@ -730,25 +856,80 @@ export class TurnSystem {
             { dx: -1, dy: 1, c: 3 }, { dx: -1, dy: -1, c: 3 }
         ];
 
-        for (const o of offsets) {
-            const nx = startX + o.dx;
-            const ny = startY + o.dy;
-            const nCost = o.c;
+        while (queue.length > 0) {
+            queue.sort((a, b) => a.cost - b.cost);
+            const cur = queue.shift();
+            const curKey = `${cur.x},${cur.y}`;
+            if (cur.cost > (bestCosts.get(curKey) ?? Infinity)) continue;
 
-            // Check bounds and cost
-            if (nCost <= this.state.turn.footworkRemaining && !this.isBlocked(nx, ny)) {
-                reachable.push({ x: nx, y: ny, cost: nCost });
+            for (const o of offsets) {
+                const nx = cur.x + o.dx;
+                const ny = cur.y + o.dy;
+                const nextCost = cur.cost + o.c;
+
+                if (nextCost > maxFootwork) continue;
+                if (this.isBlocked(nx, ny)) continue;
+
+                const nKey = `${nx},${ny}`;
+                const prev = bestCosts.get(nKey);
+                if (prev === undefined || nextCost < prev) {
+                    bestCosts.set(nKey, nextCost);
+                    const nextPath = [...cur.path, { x: nx, y: ny, stepCost: o.c }];
+                    const node = { x: nx, y: ny, cost: nextCost, path: nextPath };
+                    results.set(nKey, node);
+                    queue.push(node);
+                }
             }
         }
-        return reachable;
+
+        return Array.from(results.values());
     }
 
-    /**
-     * 更新怪物意图（占位符）
-     * 解决 main.js 中调用导致的崩溃问题
-     */
+    findPathTo(targetX, targetY) {
+        const tiles = this.getReachableTiles();
+        return tiles.find(t => t.x === targetX && t.y === targetY) || null;
+    }
+
+    calculateThreatPreview(overrideDefense = null) {
+        const px = this.state.player.x;
+        const py = this.state.player.y;
+        const simulated = this._computeSimulatedMonsterPositions(px, py);
+
+        let totalAttack = 0;
+        const attackers = [];
+
+        for (const sim of simulated) {
+            const m = sim.monster;
+            const dist = Math.max(Math.abs(sim.toX - px), Math.abs(sim.toY - py));
+            if (dist <= m.range && this.hasLineOfSight(sim.toX, sim.toY, px, py)) {
+                totalAttack += m.attack;
+                attackers.push({
+                    id: m.id,
+                    name: m.name,
+                    attack: m.attack,
+                    fromX: sim.fromX,
+                    fromY: sim.fromY,
+                    toX: sim.toX,
+                    toY: sim.toY
+                });
+            }
+        }
+
+        const def = Math.max(1, overrideDefense !== null ? overrideDefense : (this.state.turn.goldenBellTotal || this.state.player.baseDefense || 1));
+        const predictedDamage = Math.floor(totalAttack / def);
+        const nextBreakpoint = predictedDamage > 0 ? (Math.floor(totalAttack / predictedDamage) + 1) : def;
+
+        return {
+            totalAttack,
+            defense: def,
+            predictedDamage,
+            nextBreakpoint,
+            attackers
+        };
+    }
+
     updateMonsterIntents() {
-        // 后续可在此实现怪物下回合动向的预告逻辑
-        // console.log("Updating monster intents...");
+        this.state.threatPreview = this.calculateThreatPreview();
+        return this.state.threatPreview;
     }
 }

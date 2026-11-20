@@ -307,7 +307,7 @@ export class SpriteAnimationManager {
             frameStartTime: Date.now(),
             animationSpeed,
             onEnd: onEnd || null,
-            loop: isIdle,
+            loop: options.loop !== undefined ? Boolean(options.loop) : isIdle,
             renderX: 0,
             renderY: 0
         };

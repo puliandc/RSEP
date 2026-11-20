@@ -1,56 +1,10 @@
-/**
- * DieComponent.js - 骰子组件
- *
- * 用于在画布上绘制骰子的 UI 组件。
- * 支持不同的点数显示、拖拽状态放大效果和保存状态的金色边框。
- *
- * @class DieComponent
- * @extends Component
- */
-
 import Component from '../Component.js';
 import { GameConfig } from '../../GameConfig.js';
-import { drawRoundedRect } from '../utils.js';
+import { tracePixelSteppedPath } from '../utils.js';
 
-/**
- * 骰子组件
- *
- * 用于显示游戏中的骰子，支持 1-6 的点数显示。
- * 根据拖拽状态和保存状态，提供不同的视觉效果。
- *
- * @example
- * // 创建一个值为 3 的骰子
- * const die = new DieComponent({
- *   x: 100,
- *   y: 100,
- *   width: 100,
- *   height: 100
- * }, 3, false, false);
- *
- * // 在 Canvas 上绘制
- * die.draw(ctx);
- *
- * // 更新骰子状态
- * die.setValue(5);
- * die.setDragging(true);
- * die.setSaved(true);
- */
 export default class DieComponent extends Component {
-    /**
-     * 创建一个新的 DieComponent 实例
-     *
-     * @constructor
-     * @param {Object} bounds - 骰子的边界信息
-     * @param {number} bounds.x - 骰子左上角的 X 坐标（虚拟坐标）
-     * @param {number} bounds.y - 骰子左上角的 Y 坐标（虚拟坐标）
-     * @param {number} bounds.width - 骰子的宽度（默认使用 GameConfig.UI.DICE_SIZE）
-     * @param {number} bounds.height - 骰子的高度（默认使用 GameConfig.UI.DICE_SIZE）
-     * @param {number} value - 骰子的点数（1-6）
-     * @param {boolean} isDragging - 是否处于拖拽状态（影响显示大小和变换效果）
-     * @param {boolean} isSaved - 是否已保存（影响边框颜色）
-     */
-    constructor({ x, y, width, height }, value, isDragging = false, isSaved = false) {
-        const diceSize = GameConfig.UI.DICE_SIZE || 100;
+    constructor({ x, y, width, height }, value, isDragging = false, isSaved = false, options = {}) {
+        const diceSize = GameConfig.UI.DICE_SIZE || 92;
         super({
             x: x || 0,
             y: y || 0,
@@ -58,170 +12,175 @@ export default class DieComponent extends Component {
             height: height || diceSize
         });
 
-        /**
-         * 骰子的点数（1-6）
-         * @type {number}
-         */
         this.value = value || 1;
-
-        /**
-         * 是否处于拖拽状态
-         * @type {boolean}
-         */
         this.isDragging = isDragging;
-
-        /**
-         * 是否已保存（显示金色边框）
-         * @type {boolean}
-         */
         this.isSaved = isSaved;
+        this.isSelected = Boolean(options.isSelected);
+        this.isRolling = Boolean(options.isRolling);
+        this.seedOffset = options.seedOffset || 0;
     }
 
-    /**
-     * 设置骰子的点数
-     *
-     * @param {number} value - 新的点数（1-6）
-     */
     setValue(value) {
         this.value = value;
     }
 
-    /**
-     * 设置拖拽状态
-     *
-     * @param {boolean} isDragging - 是否拖拽
-     */
     setDragging(isDragging) {
         this.isDragging = isDragging;
     }
 
-    /**
-     * 设置保存状态
-     *
-     * @param {boolean} isSaved - 是否已保存
-     */
     setSaved(isSaved) {
         this.isSaved = isSaved;
     }
 
-    /**
-     * 绘制骰子组件
-     *
-     * 绘制顺序：
-     * 1. 应用变换（拖拽时放大，滚动时抖动）
-     * 2. 绘制骰子主体（圆角矩形、渐变背景、阴影）
-     * 3. 绘制边框（保存时金色，否则灰色）
-     * 4. 绘制点数（根据 value 和颜色规则）
-     *
-     * @param {CanvasRenderingContext2D} ctx - 2D 渲染上下文
-     */
     draw(ctx) {
         ctx.save();
 
-        const tx = Math.round(this.x + this.width / 2);
-        const ty = Math.round(this.y + this.height / 2);
+        const rx = Math.round(this.x);
+        const ry = Math.round(this.y);
+        const rw = Math.round(this.width);
+        const rh = Math.round(this.height);
+        const tx = Math.round(rx + rw / 2);
+        const ty = Math.round(ry + rh / 2);
 
-        if (this.isDragging) {
-            ctx.translate(tx, ty);
-            ctx.scale(1.2, 1.2);
+        let displayVal = this.value;
+
+        if (this.isRolling && !this.isSaved) {
+            const t = Date.now() / 55 + this.seedOffset * 3.1;
+            const bounceY = -Math.abs(Math.sin(t)) * 14;
+            const tilt = Math.sin(t * 1.7) * 0.18;
+            ctx.translate(tx, ty + bounceY);
+            ctx.rotate(tilt);
             ctx.translate(-tx, -ty);
+            displayVal = (Math.floor(Date.now() / 65 + this.seedOffset * 2) % 6) + 1;
+        } else if (this.isDragging) {
+            ctx.translate(tx, ty - 8);
+            ctx.scale(1.16, 1.16);
+            ctx.translate(-tx, -ty);
+        } else if (this.isSelected) {
+            const floatY = Math.round(Math.sin(Date.now() / 180) * 3) - 4;
+            ctx.translate(0, floatY);
         }
 
-        const grad = ctx.createLinearGradient(
-            Math.round(this.x),
-            Math.round(this.y),
-            Math.round(this.x + this.width),
-            Math.round(this.y + this.height)
-        );
-        grad.addColorStop(0, '#fdfbf7');
-        grad.addColorStop(1, GameConfig.COLORS.UI_DICE_BG);
+        const cut = Math.max(4, Math.round(rw * 0.08));
 
-        ctx.fillStyle = grad;
-
-        ctx.shadowColor = 'rgba(0,0,0,0.2)';
-        ctx.shadowBlur = 5;
-        ctx.shadowOffsetY = 2;
-
-        drawRoundedRect(ctx, Math.round(this.x), Math.round(this.y), Math.round(this.width), Math.round(this.height), 12);
+        // 1. Hard pixel drop shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        tracePixelSteppedPath(ctx, rx + 3, ry + (this.isDragging ? 10 : 5), rw, rh, cut);
         ctx.fill();
 
-        ctx.shadowColor = 'transparent';
-        if (this.isSaved) {
-            ctx.strokeStyle = GameConfig.COLORS.UI_DICE_SELECTED;
-            ctx.lineWidth = 4;
-        } else {
-            ctx.strokeStyle = '#bdc3c7';
-            ctx.lineWidth = 1;
-        }
+        // 2. 3D Bottom bevel face (骨骰立体暗面)
+        ctx.fillStyle = this.isSaved ? '#c9932c' : GameConfig.COLORS.UI_DICE_SHADOW;
+        tracePixelSteppedPath(ctx, rx, ry + 3, rw, rh, cut);
+        ctx.fill();
+
+        // 3. Top ivory/gold face (纯平涂骨白或御剑金骰)
+        ctx.fillStyle = this.isSaved ? '#fae49c' : GameConfig.COLORS.UI_DICE_BG;
+        tracePixelSteppedPath(ctx, rx, ry, rw, rh - 3, cut);
+        ctx.fill();
+
+        // 4. Crisp border
+        ctx.lineWidth = (this.isSaved || this.isSelected) ? 3 : 2;
+        ctx.strokeStyle = this.isSelected
+            ? GameConfig.COLORS.ACTIVE
+            : (this.isSaved ? '#d49a2a' : '#4a3b2c');
+        tracePixelSteppedPath(ctx, rx, ry, rw, rh, cut);
         ctx.stroke();
 
-        this.drawPips(ctx);
+        // Inner carved groove on full-size dice
+        if (rw >= 64) {
+            ctx.strokeStyle = this.isSaved ? 'rgba(184, 125, 20, 0.35)' : 'rgba(120, 96, 68, 0.25)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(rx + 7, ry + 6, rw - 14, rh - 15);
+        }
+
+        // 5. Selection brackets when clicked-to-select
+        if (this.isSelected) {
+            ctx.strokeStyle = '#ffe57f';
+            ctx.lineWidth = 3;
+            const m = -5;
+            const len = 12;
+            ctx.beginPath();
+            // TL
+            ctx.moveTo(rx + m, ry + m + len); ctx.lineTo(rx + m, ry + m); ctx.lineTo(rx + m + len, ry + m);
+            // TR
+            ctx.moveTo(rx + rw - m - len, ry + m); ctx.lineTo(rx + rw - m, ry + m); ctx.lineTo(rx + rw - m, ry + m + len);
+            // BL
+            ctx.moveTo(rx + m, ry + rh - m - len); ctx.lineTo(rx + m, ry + rh - m); ctx.lineTo(rx + m + len, ry + rh - m);
+            // BR
+            ctx.moveTo(rx + rw - m - len, ry + rh - m); ctx.lineTo(rx + rw - m, ry + rh - m); ctx.lineTo(rx + rw - m, ry + rh - m - len);
+            ctx.stroke();
+        }
+
+        // 6. Pips (红一红四传统唐骰)
+        this.drawPips(ctx, rx, ry - 1, rw, rh - 2, displayVal);
+
+        // Saved badge tag
+        if (this.isSaved && rw >= 64) {
+            ctx.fillStyle = '#b82d20';
+            ctx.fillRect(rx + rw - 24, ry + 4, 20, 18);
+            ctx.fillStyle = '#fff5e4';
+            ctx.font = `bold 12px ${GameConfig.FONTS.UI}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('剑', rx + rw - 14, ry + 13);
+        }
 
         ctx.restore();
     }
 
-    /**
-     * 绘制骰子点数（私有方法）
-     *
-     * 点数颜色规则（中式骰子风格）：
-     * - 1 和 4：红色（#c0392b）
-     * - 其他：黑色（#2c3e50）
-     *
-     * 点数位置布局：
-     * - 1：中心
-     * - 2：上、下
-     * - 3：左上、中心、右下
-     * - 4：四个角
-     * - 5：四个角 + 中心
-     * - 6：两列各三个点
-     *
-     * @param {CanvasRenderingContext2D} ctx - 2D 渲染上下文
-     * @private
-     */
-    drawPips(ctx) {
-        const pipSize = 8;
-        const cx = Math.round(this.x + this.width / 2);
-        const cy = Math.round(this.y + this.height / 2);
-        const gap = Math.round(this.width * 0.25);
+    drawPips(ctx, rx, ry, rw, rh, val) {
+        const cx = Math.round(rx + rw / 2);
+        const cy = Math.round(ry + rh / 2);
+        const gap = Math.round(rw * 0.24);
+        const basePip = Math.max(4, Math.round(rw * 0.15));
 
-        const isRed = (this.value === 1 || this.value === 4);
-        ctx.fillStyle = isRed ? '#c0392b' : GameConfig.COLORS.UI_DICE_INK;
+        const isRed = (val === 1 || val === 4);
+        const mainColor = isRed ? '#c93022' : GameConfig.COLORS.UI_DICE_INK;
 
-        const drawDot = (dx, dy, size = pipSize) => {
-            ctx.beginPath();
-            ctx.arc(Math.round(cx + dx), Math.round(cy + dy), size, 0, Math.PI * 2);
-            ctx.fill();
+        const drawSquarePip = (dx, dy, size = basePip) => {
+            const s = Math.max(4, Math.round(size));
+            const px = Math.round(cx + dx - s / 2);
+            const py = Math.round(cy + dy - s / 2);
+            // recessed bevel highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            ctx.fillRect(px, py + 1, s, s);
+            ctx.fillStyle = mainColor;
+            ctx.fillRect(px, py, s, s);
         };
 
-        if (this.value === 1) {
-            ctx.fillStyle = '#c0392b';
-            drawDot(0, 0, 16);
-        } else if (this.value === 2) {
-            drawDot(0, -gap);
-            drawDot(0, gap);
-        } else if (this.value === 3) {
-            drawDot(-gap, -gap);
-            drawDot(0, 0);
-            drawDot(gap, gap);
-        } else if (this.value === 4) {
-            ctx.fillStyle = '#c0392b';
-            drawDot(-gap, -gap);
-            drawDot(gap, -gap);
-            drawDot(-gap, gap);
-            drawDot(gap, gap);
-        } else if (this.value === 5) {
-            drawDot(-gap, -gap);
-            drawDot(gap, -gap);
-            drawDot(0, 0);
-            drawDot(-gap, gap);
-            drawDot(gap, gap);
-        } else if (this.value === 6) {
-            drawDot(-gap, -gap);
-            drawDot(gap, -gap);
-            drawDot(-gap, 0);
-            drawDot(gap, 0);
-            drawDot(-gap, gap);
-            drawDot(gap, gap);
+        if (val === 1) {
+            const big = Math.max(8, Math.round(rw * 0.28));
+            drawSquarePip(0, 0, big);
+            // Inner bright core on Ace pip
+            if (rw >= 60) {
+                ctx.fillStyle = '#ff796b';
+                ctx.fillRect(cx - 3, cy - 3, 4, 4);
+            }
+        } else if (val === 2) {
+            drawSquarePip(0, -gap);
+            drawSquarePip(0, gap);
+        } else if (val === 3) {
+            drawSquarePip(-gap, -gap);
+            drawSquarePip(0, 0);
+            drawSquarePip(gap, gap);
+        } else if (val === 4) {
+            drawSquarePip(-gap, -gap);
+            drawSquarePip(gap, -gap);
+            drawSquarePip(-gap, gap);
+            drawSquarePip(gap, gap);
+        } else if (val === 5) {
+            drawSquarePip(-gap, -gap);
+            drawSquarePip(gap, -gap);
+            drawSquarePip(0, 0);
+            drawSquarePip(-gap, gap);
+            drawSquarePip(gap, gap);
+        } else if (val === 6) {
+            drawSquarePip(-gap, -gap);
+            drawSquarePip(gap, -gap);
+            drawSquarePip(-gap, 0);
+            drawSquarePip(gap, 0);
+            drawSquarePip(-gap, gap);
+            drawSquarePip(gap, gap);
         }
     }
 }

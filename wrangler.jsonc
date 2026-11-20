@@ -1,0 +1,16 @@
+{
+  // Custom domain rspe.muqi.ai is attached via Cloudflare Workers Domains (service: rspe-muqi-ai)
+  "name": "rspe-muqi-ai",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  }
+}

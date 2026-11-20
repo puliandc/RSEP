@@ -4,6 +4,10 @@
   "description": "《画中诡事录》 - Turn-based strategy game",
   "type": "module",
   "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build-web.mjs",
+    "deploy": "node scripts/build-web.mjs && CI=true npx wrangler deploy",
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",

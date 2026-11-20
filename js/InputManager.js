@@ -135,6 +135,10 @@ export class InputManager {
         const isDragging = this.game && this.game.gameState && this.game.gameState.ui && this.game.gameState.ui.draggingDiceId;
 
         if (type === 'touchstart' || type === 'mousedown') {
+            if (this.game && this.game.audioManager) {
+                this.game.audioManager.unlock();
+            }
+
             if (this.game && typeof this.game.onPointerDown === 'function') {
                 const handled = this.game.onPointerDown(virtualX, virtualY);
                 if (handled) return;
@@ -147,14 +151,14 @@ export class InputManager {
             return;
         }
 
-        if ((type === 'touchmove' || type === 'mousemove') && isDragging) {
+        if (type === 'touchmove' || type === 'mousemove') {
             if (this.game && typeof this.game.onPointerMove === 'function') {
-                this.game.onPointerMove(virtualX, virtualY);
+                this.game.onPointerMove(virtualX, virtualY, isDragging);
             }
             return;
         }
 
-        if ((type === 'touchend' || type === 'mouseup')) {
+        if (type === 'touchend' || type === 'mouseup') {
             if (this.game && typeof this.game.onPointerUp === 'function') {
                 this.game.onPointerUp(virtualX, virtualY);
             }

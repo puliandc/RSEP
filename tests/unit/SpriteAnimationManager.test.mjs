@@ -279,19 +279,19 @@ describe('SpriteAnimationManager', () => {
         test('should use correct animation speeds', () => {
             spriteManager.playAnimation('player1', 'player', 'idle');
             let state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(200); // idle speed
+            expect(state.animationSpeed).toBe(180); // idle speed
 
             spriteManager.playAnimation('player1', 'player', 'move');
             state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(100); // move speed
+            expect(state.animationSpeed).toBe(120); // move speed
 
             spriteManager.playAnimation('player1', 'player', 'attack');
             state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(100); // attack speed
+            expect(state.animationSpeed).toBe(130); // attack speed
 
             spriteManager.playAnimation('player1', 'player', 'hit');
             state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(100); // hit speed
+            expect(state.animationSpeed).toBe(110); // hit speed
         });
 
         test('should use custom duration when provided', () => {
@@ -944,33 +944,33 @@ describe('SpriteAnimationManager', () => {
             expect(state.currentFrameIndex).toBe(1);
         });
 
-        test('should advance move frame after 100ms', () => {
+        test('should advance move frame after 120ms', () => {
             spriteManager.playAnimation('player1', 'player', 'move');
             const state = spriteManager.animations.get('player1');
 
-            // Advance time by 100ms
-            state.frameStartTime = Date.now() - 100;
+            // Advance time by 120ms
+            state.frameStartTime = Date.now() - 120;
             spriteManager.update();
 
             expect(state.currentFrameIndex).toBe(1);
         });
 
-        test('should not advance idle frame before 200ms', () => {
+        test('should not advance idle frame before 180ms', () => {
             spriteManager.playAnimation('player1', 'player', 'idle');
             const state = spriteManager.animations.get('player1');
 
-            // Advance time by only 150ms (less than 200ms)
+            // Advance time by only 150ms (less than 180ms)
             state.frameStartTime = Date.now() - 150;
             spriteManager.update();
 
             expect(state.currentFrameIndex).toBe(0);
         });
 
-        test('should not advance move frame before 100ms', () => {
+        test('should not advance move frame before 120ms', () => {
             spriteManager.playAnimation('player1', 'player', 'move');
             const state = spriteManager.animations.get('player1');
 
-            // Advance time by only 50ms (less than 100ms)
+            // Advance time by only 50ms (less than 120ms)
             state.frameStartTime = Date.now() - 50;
             spriteManager.update();
 
@@ -1053,11 +1053,11 @@ describe('SpriteAnimationManager', () => {
         test('should maintain animation speed after transition', () => {
             spriteManager.playAnimation('player1', 'player', 'idle');
             let state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(200);
+            expect(state.animationSpeed).toBe(180);
 
             spriteManager.playAnimation('player1', 'player', 'move');
             state = spriteManager.animations.get('player1');
-            expect(state.animationSpeed).toBe(100);
+            expect(state.animationSpeed).toBe(120);
         });
 
         test('should maintain loop status after transition', () => {
