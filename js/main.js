@@ -1641,6 +1641,11 @@ export default class Main {
                 this.audioManager.play('click');
             } else {
                 this.gameState.ui.inspectedMonsterId = null;
+                if (this.gameState.phase === 'energy') {
+                    const landing = this.turnSystem.plannedLanding;
+                    const sameTile = landing?.x === gx && landing?.y === gy;
+                    this.turnSystem.setLandingPreview(sameTile ? null : { x: gx, y: gy });
+                }
             }
             return;
         }

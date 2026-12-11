@@ -9,6 +9,7 @@ export class TurnSystem {
         this.eventBus = eventBus;
         this.classSystem = new ClassSystem(gameState, eventBus);
         this.allocationMoves = [];
+        this.plannedLanding = null;
     }
 
     log(text, type = 'info') {
@@ -894,9 +895,8 @@ export class TurnSystem {
         return tiles.find(t => t.x === targetX && t.y === targetY) || null;
     }
 
-    calculateThreatPreview(overrideDefense = null) {
-        const px = this.state.player.x;
-        const py = this.state.player.y;
+    calculateThreatPreview(overrideDefense = null, position = this.state.player) {
+        const { x: px, y: py } = position;
         const simulated = this._computeSimulatedMonsterPositions(px, py);
 
         let totalAttack = 0;
@@ -932,10 +932,18 @@ export class TurnSystem {
         };
     }
 
+    setLandingPreview(position) {
+        const tile = position && this.allocationMoves.find(t => t.x === position.x && t.y === position.y);
+        this.plannedLanding = tile
+            ? { x: tile.x, y: tile.y, threat: this.calculateThreatPreview(null, tile) }
+            : null;
+    }
+
     updateMonsterIntents() {
         this.allocationMoves = this.state.phase === 'energy'
             ? this.findReachableTiles(this.state.turn.footworkTotal)
             : [];
+        if (this.plannedLanding) this.setLandingPreview(this.plannedLanding);
         this.state.threatPreview = this.calculateThreatPreview();
         return this.state.threatPreview;
     }

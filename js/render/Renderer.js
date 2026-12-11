@@ -343,8 +343,8 @@ export class Renderer {
             let isKill = false;
             let isBlocked = false;
 
-            if (['energy', 'adventurer'].includes(this.state.phase) && this.state.turnSystem) {
-                const p = this.state.player;
+            if ((this.state.phase === 'energy' || this.state.phase === 'adventurer') && this.state.turnSystem) {
+                const p = this.state.turnSystem.plannedLanding || this.state.player;
                 const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
                 if (dist <= this.state.turn.range) {
                     if (this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
@@ -934,13 +934,16 @@ export class Renderer {
             cornerStuds: false
         });
 
+        const landing = this.state.turnSystem?.plannedLanding;
         let hint = '投掷气运骨骰…';
         if (this.state.phase === 'energy') {
             if (this.state.ui.selectedDiceId) {
                 hint = '已选中骰子：点击下方属性槽置入或互换';
+            } else if (landing) {
+                hint = '试走此格 · 妖印为可打伤害，再点还原';
             } else {
                 hint = this.state.energyDice.some(die => die.assignedTo)
-                    ? '试配：青格可走，妖印为原地可打伤害'
+                    ? '点青格试走，查看出招与反击'
                     : '点骰再点属性槽，或一键配骰';
             }
         } else if (this.state.phase === 'adventurer') {
@@ -977,6 +980,15 @@ export class Renderer {
             }
         }
 
+        if (landing) {
+            const damage = landing.threat.predictedDamage;
+            const loss = damage > 0 ? `损${damage}血` : '免伤';
+            const currentLoss = tp.predictedDamage > 0 ? `损${tp.predictedDamage}血` : '免伤';
+            badgeText = `若不出招：原地${currentLoss} → 此格${loss}`;
+            badgeColor = damage === 0 ? GameConfig.COLORS.SUCCESS
+                : damage >= this.state.player.hp ? GameConfig.COLORS.DANGER : GameConfig.COLORS.WARNING;
+            badgeBg = '#261e27';
+        }
         this.ctx.font = `bold 14px ${GameConfig.FONTS.UI}`;
         const tw = Math.round(this.ctx.measureText(badgeText).width + 22);
         const bx = rect.x + rect.w - tw - 8;
@@ -1307,6 +1319,16 @@ export class Renderer {
             this.ctx.fillText(`-${t.cost}`, rx + ts - 17, ry + ts - 14);
         }
 
+        const landing = planning && this.state.turnSystem.plannedLanding;
+        if (landing) {
+            const rx = Math.round(ox + landing.x * ts);
+            const ry = Math.round(oy + landing.y * ts);
+            this.ctx.strokeStyle = GameConfig.COLORS.ACTIVE;
+            this.ctx.lineWidth = 3;
+            this.ctx.strokeRect(rx + 5, ry + 5, ts - 10, ts - 10);
+            drawCinnabarSeal(this.ctx, rx + 8, ry + 8, 28, '拟', GameConfig.COLORS.CINNABAR);
+        }
+
         // 绘制鼠标悬停时的自动寻路轨迹线
         if (hoveredNode && Array.isArray(hoveredNode.path) && hoveredNode.path.length > 0) {
             this.ctx.save();
@@ -1328,14 +1350,16 @@ export class Renderer {
 
     drawThreatTelegraphLines() {
         if (this.state.phase !== 'energy' && this.state.phase !== 'adventurer') return;
-        const tp = this.state.threatPreview;
+        const landing = this.state.turnSystem?.plannedLanding;
+        const tp = landing?.threat || this.state.threatPreview;
         if (!tp || !Array.isArray(tp.attackers) || tp.attackers.length === 0) return;
 
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
-        const px = Math.round(ox + this.state.player.x * ts + ts / 2);
-        const py = Math.round(oy + this.state.player.y * ts + ts / 2);
+        const target = landing || this.state.player;
+        const px = Math.round(ox + target.x * ts + ts / 2);
+        const py = Math.round(oy + target.y * ts + ts / 2);
 
         this.ctx.save();
         this.ctx.lineWidth = 2;

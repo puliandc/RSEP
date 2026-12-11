@@ -151,6 +151,42 @@ describe('Class Selection & Sect Skills', () => {
             expect(turnSystem.getReachableTiles()).toEqual(preview);
         });
 
+        test('a proposed landing is read-only, tracks swaps, and matches actual retaliation', () => {
+            state.phase = 'energy';
+            state.grid = { rows: 6, cols: 6 };
+            state.player.x = 0;
+            state.player.y = 5;
+            state.player.hp = 6;
+            state.player.baseSpeed = state.player.baseDefense = 1;
+            state.walls = [{ x: 3, y: 1 }, { x: 1, y: 3 }, { x: 4, y: 3 }];
+            state.monsters = [
+                { id: 'a', x: 4, y: 0, hp: 2, attack: 4, speed: 5, range: 3 },
+                { id: 'b', x: 5, y: 2, hp: 2, attack: 4, speed: 5, range: 3 }
+            ];
+            state.energyDice = [
+                { id: 'd1', value: 6, assignedTo: 'footwork' },
+                { id: 'd2', value: 3, assignedTo: 'subjugation' },
+                { id: 'd3', value: 1, assignedTo: 'goldenBell' }
+            ];
+            turnSystem.recomputeAllocations();
+            turnSystem.updateMonsterIntents();
+            turnSystem.setLandingPreview({ x: 0, y: 2 });
+            expect(state.player.y).toBe(5);
+            expect(state.turn.footworkRemaining).toBe(7);
+            turnSystem.assignOrSwapDie('d3', 'footwork');
+            expect(turnSystem.plannedLanding).toBeNull();
+            turnSystem.setLandingPreview({ x: 0, y: 4 });
+            const damage = turnSystem.plannedLanding.threat.predictedDamage;
+            expect(damage).toBe(0);
+            expect(state.threatPreview.predictedDamage).toBe(1);
+            turnSystem.beginAdventurerPhase();
+            expect(turnSystem.plannedLanding).toBeNull();
+            expect(turnSystem.spendFootwork(turnSystem.findPathTo(0, 4).cost)).toBe(true);
+            state.player.y = 4;
+            turnSystem.executeEndTurn();
+            expect(state.player.hp).toBe(6 - damage);
+        });
+
         test('getReachableTiles computes shortest multi-tile path around walls', () => {
             state.grid = { rows: 6, cols: 6 };
             state.walls = [{ x: 1, y: 0 }];
