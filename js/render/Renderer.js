@@ -1,5 +1,5 @@
 import { GameConfig } from '../GameConfig.js';
-import { ClassData } from '../ClassSystem.js';
+import { ClassData, getSwordReserveValue } from '../ClassSystem.js';
 import HeaderPanel from './ui/HeaderPanel.js';
 import SlotComponent from './ui/SlotComponent.js';
 import DieComponent from './ui/DieComponent.js';
@@ -1018,7 +1018,9 @@ export class Renderer {
         const isArmed = pClass === 'swordMaster' && this.state.swordMasterArmed;
         let subStatus = '本层已施展';
         if (isArmed) {
-            subStatus = '✦ 剑意蓄势中 ✦';
+            subStatus = `可留${getSwordReserveValue(this.state.turn)}点 · 再按取消`;
+        } else if (pClass === 'swordMaster' && canUse) {
+            subStatus = '点击蓄势 [F]';
         } else if (pClass === 'xingtianWarrior') {
             if (this.state.player.hp === 1) {
                 subStatus = this.state.turn.rerollUsed ? '本回已狂战' : '1血免费重投 [F]';

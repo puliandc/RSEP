@@ -1477,6 +1477,10 @@ export default class Main {
         }
 
         const phase = this.gameState.phase;
+        if (lower === 'f' && e.repeat && this.gameState.player.class === 'swordMaster') {
+            return;
+        }
+
 
         if (phase === 'title') {
             if (key === 'Enter' || key === ' ') {

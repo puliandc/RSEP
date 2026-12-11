@@ -104,25 +104,35 @@ describe('Class Selection & Sect Skills', () => {
             expect(state.turn.rerollUsed).toBe(true);
         });
 
-        test('SwordMaster saves highest remaining energy (capped at 6) into next turn golden die', () => {
+        test.each([
+            ['idle', 3, null],
+            ['idle', 4, null],
+            ['idle', 7, null],
+            ['cancelled', 3, null],
+            ['cancelled', 4, null],
+            ['cancelled', 7, null],
+            ['armed', 3, 3],
+            ['armed', 4, 4],
+            ['armed', 7, 6]
+        ])('SwordMaster %s with %i points carries %s', (choice, points, expected) => {
             state.player.class = 'swordMaster';
-            state.player.baseSpeed = 1;
             state.player.baseAttack = 1;
-            state.player.baseDefense = 1;
-            state.phase = 'energy';
             state.energyDice = [
-                { id: 'd1', value: 2, assignedTo: 'footwork' },
-                { id: 'd2', value: 6, assignedTo: 'subjugation' },
-                { id: 'd3', value: 2, assignedTo: 'goldenBell' }
+                { id: 'd1', value: 1, assignedTo: 'footwork' },
+                { id: 'd2', value: points - 1, assignedTo: 'subjugation' },
+                { id: 'd3', value: 1, assignedTo: 'goldenBell' }
             ];
 
-            turnSystem.beginAdventurerPhase();
-            state.swordMasterArmed = true;
-            turnSystem.executeEndTurn();
+            if (choice !== 'idle') expect(turnSystem.useActiveSkill()).toBe(true);
+            expect(turnSystem.beginAdventurerPhase()).toBe(true);
+            if (choice === 'cancelled') expect(turnSystem.useActiveSkill()).toBe(true);
+            expect(turnSystem.executeEndTurn()).toBe(true);
 
-            expect(state.levelSkillUsed).toBe(true);
-            // Next turn automatically rolled using saved golden die (capped at 6)
-            expect(state.energyDice.some(d => d.isSaved && d.value === 6)).toBe(true);
+            const gold = state.energyDice.filter(d => d.isSaved);
+            expect(gold.map(d => d.value)).toEqual(expected === null ? [] : [expected]);
+            expect(state.levelSkillUsed).toBe(expected !== null);
+            expect(state.stats.skillsUsed).toBe(expected === null ? 0 : 1);
+            expect(state.swordMasterArmed).toBe(false);
         });
     });
 

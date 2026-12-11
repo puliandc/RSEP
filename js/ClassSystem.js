@@ -77,6 +77,10 @@ export const ClassData = {
     }
 };
 
+export function getSwordReserveValue(turn) {
+    return Math.min(6, Math.max(turn.footworkRemaining, turn.subjugationRemaining, turn.goldenBellTotal));
+}
+
 export class ClassSystem {
     constructor(gameState, eventBus = null) {
         this.state = gameState;
@@ -140,27 +144,18 @@ export class ClassSystem {
      * Handles SwordMaster's die saving logic.
      */
     onTurnEnd() {
-        if (this.state.player.class === 'swordMaster' && !this.state.levelSkillUsed) {
-            const maxRem = Math.max(
-                this.state.turn.footworkRemaining,
-                this.state.turn.subjugationRemaining,
-                this.state.turn.goldenBellTotal
-            );
+        if (this.state.player.class !== 'swordMaster' || this.state.levelSkillUsed || !this.state.swordMasterArmed) return;
 
-            // 若玩家主动开启【御剑术】、或在无UI单测环境、或剩余高点(>=4)自动护航触发
-            const shouldTrigger = this.state.swordMasterArmed || !this.eventBus || maxRem >= 4;
+        const value = getSwordReserveValue(this.state.turn);
+        if (!(value > 0)) return;
 
-            if (shouldTrigger && maxRem > 0) {
-                const val = Math.min(6, maxRem);
-                this.state.savedDie = { id: 'saved', value: val, assignedTo: null };
-                this.state.levelSkillUsed = true;
-                this.state.swordMasterArmed = false;
-                this.state.stats.skillsUsed = (this.state.stats.skillsUsed || 0) + 1;
-                if (this.eventBus) {
-                    this.eventBus.emit('AUDIO_SFX', { name: 'skill_cast' });
-                    this.eventBus.emit('TOAST_SHOW', { message: `【御剑术】凝留 ${val} 点金骰至下回合！`, type: 'special' });
-                }
-            }
+        this.state.savedDie = { id: 'saved', value, assignedTo: null };
+        this.state.levelSkillUsed = true;
+        this.state.swordMasterArmed = false;
+        this.state.stats.skillsUsed = (this.state.stats.skillsUsed || 0) + 1;
+        if (this.eventBus) {
+            this.eventBus.emit('AUDIO_SFX', { name: 'skill_cast' });
+            this.eventBus.emit('TOAST_SHOW', { message: `【御剑术】凝留 ${value} 点金骰至下回合！`, type: 'special' });
         }
     }
 
