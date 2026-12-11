@@ -1550,6 +1550,7 @@ export default class Main {
 
             if (lower === 'a') {
                 e.preventDefault();
+                if (e.repeat) return;
                 this.turnSystem.autoAssignDice();
                 this.gameState.ui.selectedDiceId = null;
                 this.updateButtonStates();

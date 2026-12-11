@@ -2,6 +2,9 @@ import { ClassSystem } from './ClassSystem.js';
 import { GameConfig } from './GameConfig.js';
 
 const MONSTER_MOVE_DURATION = 220;
+const ATTACK_ORDER = ['subjugation', 'footwork', 'goldenBell'];
+const GUARD_ORDER = ['goldenBell', 'subjugation', 'footwork'];
+const MOVE_ORDER = ['footwork', 'subjugation', 'goldenBell'];
 
 export class TurnSystem {
     constructor(gameState, eventBus = null) {
@@ -10,6 +13,7 @@ export class TurnSystem {
         this.classSystem = new ClassSystem(gameState, eventBus);
         this.allocationMoves = [];
         this.plannedLanding = null;
+        this.diceComparison = null;
     }
 
     log(text, type = 'info') {
@@ -63,6 +67,7 @@ export class TurnSystem {
     }
 
     rollEnergyDice() {
+        this.diceComparison = null;
         let dice = [];
         if (this.state.savedDie) {
             dice.push({ ...this.state.savedDie, id: 'd1', assignedTo: null, isSaved: true });
@@ -171,34 +176,49 @@ export class TurnSystem {
         return true;
     }
 
+    createDiceComparison() {
+        // 射程骰保留原位。剩两骰时，被空出的常规槽加成为零。
+        const dice = this.state.energyDice.filter(d => d.assignedTo !== 'range')
+            .sort((a, b) => b.value - a.value);
+        const rawThreat = this.calculateThreatPreview(0).totalAttack;
+        const inRange = this.getMonstersInRange().length > 0;
+        const recommended = rawThreat >= 6 ? GUARD_ORDER : (inRange ? ATTACK_ORDER : MOVE_ORDER);
+        const comparison = { dice, recommended, alternate: null, gain: null, showingAlternate: false };
+        if (!this.state.monsters.some(monster => monster.hp > 0)) return comparison;
+
+        // 原地有目标先试攻击，无目标先试赶路，只提供槽值确实增加的备选。
+        const priorities = inRange ? [ATTACK_ORDER, GUARD_ORDER, MOVE_ORDER] : [MOVE_ORDER, GUARD_ORDER, ATTACK_ORDER];
+        const bonus = (order, slot) => dice[order.indexOf(slot)]?.value || 0;
+        for (const order of priorities) {
+            const gain = order.find(slot => bonus(order, slot) > bonus(recommended, slot));
+            if (gain) {
+                comparison.alternate = order;
+                comparison.gain = gain;
+                break;
+            }
+        }
+        return comparison;
+    }
+
     autoAssignDice() {
         if (this.state.phase !== 'energy') return false;
 
-        const rangeDie = this.state.energyDice.find(d => d.assignedTo === 'range');
-        const pool = rangeDie
-            ? this.state.energyDice.filter(d => d.id !== rangeDie.id)
-            : [...this.state.energyDice];
-        const sorted = [...pool].sort((a, b) => b.value - a.value);
-        const rawThreat = this.calculateThreatPreview(0).totalAttack;
-
-        // 先更新射程以准确评估当前可击中妖物
-        this.recomputeAllocations();
-
-        let order = ['subjugation', 'footwork', 'goldenBell'];
-        if (rawThreat >= 6) {
-            order = ['goldenBell', 'subjugation', 'footwork'];
-        } else if (this.getMonstersInRange().length === 0) {
-            order = ['footwork', 'subjugation', 'goldenBell'];
+        let comparison = this.diceComparison;
+        if (comparison) {
+            if (!comparison.alternate) return true;
+            comparison.showingAlternate = !comparison.showingAlternate;
+        } else {
+            this.recomputeAllocations();
+            comparison = this.createDiceComparison();
         }
-
-        sorted.forEach((die, idx) => {
-            die.assignedTo = order[idx] || 'footwork';
-        });
+        const order = comparison.showingAlternate ? comparison.alternate : comparison.recommended;
+        comparison.dice.forEach((die, i) => { die.assignedTo = order[i]; });
 
         this.recomputeAllocations();
+        this.diceComparison = comparison;
         this.updateMonsterIntents();
         if (this.eventBus) {
-            this.eventBus.emit('AUDIO_SFX', { name: 'dice_assign', value: sorted[0] ? sorted[0].value : 5 });
+            this.eventBus.emit('AUDIO_SFX', { name: 'dice_assign', value: comparison.dice[0]?.value || 5 });
         }
         return true;
     }
@@ -217,6 +237,7 @@ export class TurnSystem {
     }
 
     recomputeAllocations() {
+        this.diceComparison = null;
         let footwork = this.state.player.baseSpeed;
         let subjugation = this.state.player.baseAttack;
         let goldenBell = this.state.player.baseDefense;

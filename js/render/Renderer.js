@@ -1095,14 +1095,26 @@ export class Renderer {
         }
 
         if (showAutoBtn) {
+            const comparison = this.state.turnSystem?.diceComparison;
+            const stats = { footwork: '轻功', subjugation: '降伏', goldenBell: '护体' };
+            let label = '一键配骰';
+            let subLabel = '推荐配法 [A]';
+            if (comparison?.alternate) {
+                const gain = stats[comparison.gain];
+                label = comparison.showingAlternate ? '换回推荐' : '试加' + gain;
+                subLabel = comparison.showingAlternate ? '已加' + gain + ' [A]' : '当前推荐 [A]';
+            } else if (comparison) {
+                label = '已配妥';
+                subLabel = '可确认行动';
+            }
             const autoBtn = new ButtonComponent({
                 x: autoBtnRect.x,
                 y: autoBtnRect.y,
                 width: autoBtnRect.w,
                 height: autoBtnRect.h,
-                label: '一键配骰',
-                subLabel: '智能推荐 [A]',
-                enabled: true,
+                label,
+                subLabel,
+                enabled: !comparison || Boolean(comparison.alternate),
                 primary: false,
                 fontSize: 19
             });
