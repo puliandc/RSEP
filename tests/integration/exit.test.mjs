@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import Main from '../../js/main.js';
 import { GameState } from '../../js/GameState.js';
+import { TurnSystem } from '../../js/TurnSystem.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 
 describe('tapping the exit underfoot', () => {
@@ -16,6 +17,7 @@ describe('tapping the exit underfoot', () => {
         Object.assign(state.player, state.exit);
         state.monsters = [{ id: 'm1', hp: 0 }];
         game.eventBus = { emit: vi.fn() };
+        game.turnSystem = new TurnSystem(state, game.eventBus);
     });
 
     test('lets the player enter the shrine with no footwork after the final kill', () => {
@@ -61,5 +63,6 @@ describe('tapping the exit underfoot', () => {
         state.phase = 'energy';
         game.handleTileClick(state.exit.x, state.exit.y);
         expect(state.phase).toBe('energy');
+        expect(game.turnSystem.plannedLanding).toBeNull();
     });
 });
