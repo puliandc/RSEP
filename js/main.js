@@ -1366,7 +1366,7 @@ export default class Main {
 
             if (!pointer && hoveredTile && this.gameState.phase === 'adventurer') {
                 const hasMonster = this.gameState.monsters.some(m => m.hp > 0 && m.x === hoveredTile.x && m.y === hoveredTile.y);
-                const reachable = this.turnSystem.findPathTo(hoveredTile.x, hoveredTile.y);
+                const reachable = this.turnSystem.findPathTo(hoveredTile.x, hoveredTile.y, { approachOpenExit: true });
                 pointer = hasMonster || Boolean(reachable);
             }
         }
@@ -1665,19 +1665,19 @@ export default class Main {
         this.tryMoveTo(gx, gy);
     }
 
-    tryMoveTo(gx, gy) {
+    tryMoveTo(targetX, targetY) {
         const p = this.gameState.player;
         if (p.isMoving || this.gameState.phase !== 'adventurer') return false;
-        if (gx === p.x && gy === p.y) {
-            const onExit = gx === this.gameState.exit.x && gy === this.gameState.exit.y;
+        if (targetX === p.x && targetY === p.y) {
+            const onExit = targetX === this.gameState.exit.x && targetY === this.gameState.exit.y;
             return onExit && this._checkExitTileArrival({ showLockedHint: false });
         }
 
-        const targetNode = this.turnSystem.findPathTo(gx, gy);
+        const targetNode = this.turnSystem.findPathTo(targetX, targetY, { approachOpenExit: true });
         if (!targetNode) {
             if (this.eventBus) {
                 this.eventBus.emit('AUDIO_SFX', { name: 'error' });
-                const blocked = this.turnSystem.isBlocked(gx, gy);
+                const blocked = this.turnSystem.isBlocked(targetX, targetY);
                 this.eventBus.emit('TOAST_SHOW', {
                     message: blocked ? '石壁或妖邪阻路，无法通行！' : '轻功不足（直行耗2 · 斜行耗3）！',
                     type: blocked ? 'error' : 'warning'
@@ -1689,6 +1689,7 @@ export default class Main {
         const ok = this.turnSystem.spendFootwork(targetNode.cost);
         if (!ok) return false;
 
+        const { x: gx, y: gy } = targetNode;
         const startX = p.x;
         const startY = p.y;
         const path = Array.isArray(targetNode.path) && targetNode.path.length > 0

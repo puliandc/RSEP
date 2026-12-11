@@ -950,7 +950,7 @@ export class Renderer {
             const alive = this.state.monsters.some(m => m.hp > 0);
             hint = alive
                 ? '点击青色格寻路移动，点击红框妖邪出招诛灭'
-                : '群妖已清！点击金色【出口已开】阶梯进入下一层';
+                : '群妖已清！点金色阶梯，按剩余轻功向出口前进';
         } else if (this.state.phase === 'monster_move') {
             hint = '群妖逼近合击中…';
         }

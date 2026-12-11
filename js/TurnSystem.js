@@ -890,9 +890,27 @@ export class TurnSystem {
         return Array.from(results.values());
     }
 
-    findPathTo(targetX, targetY) {
+    findPathTo(targetX, targetY, { approachOpenExit = false } = {}) {
         const tiles = this.getReachableTiles();
-        return tiles.find(t => t.x === targetX && t.y === targetY) || null;
+        const target = tiles.find(t => t.x === targetX && t.y === targetY);
+        if (target || !approachOpenExit || tiles.length === 0) return target || null;
+        if (targetX !== this.state.exit.x || targetY !== this.state.exit.y) return null;
+        if (this.state.monsters.some(m => m.hp > 0)) return null;
+
+        // On a cleared floor only walls block passage. Measure the remaining
+        // cost from every tile by exploring outward from the stairs.
+        const positions = this.getReachablePositions(targetX, targetY, Infinity, true, targetX, targetY);
+        const distance = new Map(positions.map(pos => [`${pos.x},${pos.y}`, pos.cost]));
+        const player = this.state.player;
+        const totalCost = distance.get(`${player.x},${player.y}`);
+        let approach = null;
+        for (const tile of tiles) {
+            const remaining = distance.get(`${tile.x},${tile.y}`);
+            if (tile.cost + remaining === totalCost && (!approach || tile.cost > approach.cost)) {
+                approach = tile;
+            }
+        }
+        return approach;
     }
 
     calculateThreatPreview(overrideDefense = null, position = this.state.player) {
