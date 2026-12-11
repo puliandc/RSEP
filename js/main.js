@@ -1664,7 +1664,10 @@ export default class Main {
     tryMoveTo(gx, gy) {
         const p = this.gameState.player;
         if (p.isMoving || this.gameState.phase !== 'adventurer') return false;
-        if (gx === p.x && gy === p.y) return false;
+        if (gx === p.x && gy === p.y) {
+            const onExit = gx === this.gameState.exit.x && gy === this.gameState.exit.y;
+            return onExit && this._checkExitTileArrival({ showLockedHint: false });
+        }
 
         const targetNode = this.turnSystem.findPathTo(gx, gy);
         if (!targetNode) {
@@ -1759,9 +1762,9 @@ export default class Main {
         return true;
     }
 
-    _checkExitTileArrival() {
+    _checkExitTileArrival({ showLockedHint = true } = {}) {
         if (this.gameState.monsters.some(m => m.hp > 0)) {
-            if (this.eventBus) {
+            if (showLockedHint && this.eventBus) {
                 this.eventBus.emit('AUDIO_SFX', { name: 'error' });
                 this.eventBus.emit('TOAST_SHOW', { message: '尚有妖邪盘踞，须尽数诛灭方可破卷！', type: 'warning' });
             }
