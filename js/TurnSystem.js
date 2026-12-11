@@ -8,6 +8,7 @@ export class TurnSystem {
         this.state = gameState;
         this.eventBus = eventBus;
         this.classSystem = new ClassSystem(gameState, eventBus);
+        this.allocationMoves = [];
     }
 
     log(text, type = 'info') {
@@ -838,7 +839,10 @@ export class TurnSystem {
 
     getReachableTiles() {
         if (this.state.phase !== 'adventurer') return [];
-        const maxFootwork = this.state.turn.footworkRemaining;
+        return this.findReachableTiles(this.state.turn.footworkRemaining);
+    }
+
+    findReachableTiles(maxFootwork) {
         if (maxFootwork < 2) return [];
 
         const startX = this.state.player.x;
@@ -929,6 +933,9 @@ export class TurnSystem {
     }
 
     updateMonsterIntents() {
+        this.allocationMoves = this.state.phase === 'energy'
+            ? this.findReachableTiles(this.state.turn.footworkTotal)
+            : [];
         this.state.threatPreview = this.calculateThreatPreview();
         return this.state.threatPreview;
     }

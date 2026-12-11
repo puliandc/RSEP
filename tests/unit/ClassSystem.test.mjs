@@ -127,6 +127,30 @@ describe('Class Selection & Sect Skills', () => {
     });
 
     describe('Dijkstra Multi-Step Pathfinding & Threat Preview', () => {
+        test('allocation shows the moves that committing the same dice will allow', () => {
+            state.phase = 'energy';
+            state.grid = { rows: 4, cols: 4 };
+            state.player.x = 0;
+            state.player.y = 0;
+            state.player.baseSpeed = 1;
+            state.walls = [{ x: 1, y: 0 }];
+            state.energyDice = [
+                { id: 'd1', value: 3, assignedTo: null },
+                { id: 'd2', value: 2, assignedTo: 'subjugation' },
+                { id: 'd3', value: 1, assignedTo: 'goldenBell' }
+            ];
+            turnSystem.assignDieToSlot('d1', 'footwork');
+            const preview = turnSystem.allocationMoves;
+            expect(preview).toContainEqual(expect.objectContaining({ x: 0, y: 2, cost: 4 }));
+            expect(preview.some(t => t.x === 1 && t.y === 0)).toBe(false);
+            expect(turnSystem.findPathTo(0, 2)).toBeNull();
+            turnSystem.clearDieAssignment('d1');
+            expect(turnSystem.allocationMoves).toEqual([]);
+            turnSystem.assignDieToSlot('d1', 'footwork');
+            turnSystem.beginAdventurerPhase();
+            expect(turnSystem.getReachableTiles()).toEqual(preview);
+        });
+
         test('getReachableTiles computes shortest multi-tile path around walls', () => {
             state.grid = { rows: 6, cols: 6 };
             state.walls = [{ x: 1, y: 0 }];

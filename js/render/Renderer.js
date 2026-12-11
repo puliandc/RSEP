@@ -343,7 +343,7 @@ export class Renderer {
             let isKill = false;
             let isBlocked = false;
 
-            if (this.state.phase === 'adventurer' && this.state.turnSystem) {
+            if (['energy', 'adventurer'].includes(this.state.phase) && this.state.turnSystem) {
                 const p = this.state.player;
                 const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
                 if (dist <= this.state.turn.range) {
@@ -939,7 +939,9 @@ export class Renderer {
             if (this.state.ui.selectedDiceId) {
                 hint = '已选中骰子：点击下方属性槽置入或互换';
             } else {
-                hint = '拖拽或点击骰子配入属性槽（亦可点一键配骰）';
+                hint = this.state.energyDice.some(die => die.assignedTo)
+                    ? '试配：青格可走，妖印为原地可打伤害'
+                    : '点骰再点属性槽，或一键配骰';
             }
         } else if (this.state.phase === 'adventurer') {
             const alive = this.state.monsters.some(m => m.hp > 0);
@@ -958,18 +960,18 @@ export class Renderer {
 
         // 右侧实时预伤推演胶囊
         const tp = this.state.threatPreview || { totalAttack: 0, defense: 1, predictedDamage: 0 };
-        let badgeText = '本回安全：无妖可击';
+        let badgeText = '原地收剑 · 安全';
         let badgeColor = GameConfig.COLORS.SUCCESS;
         let badgeBg = 'rgba(56, 201, 122, 0.16)';
 
         if (tp.totalAttack > 0) {
             if (tp.predictedDamage === 0) {
-                badgeText = `金钟免伤 (敌攻${tp.totalAttack}÷防${tp.defense}=0伤)`;
+                badgeText = `原地免伤 (敌攻${tp.totalAttack}÷防${tp.defense})`;
                 badgeColor = GameConfig.COLORS.INFO;
                 badgeBg = 'rgba(77, 163, 232, 0.18)';
             } else {
                 const lethal = tp.predictedDamage >= this.state.player.hp;
-                badgeText = `预伤 -${tp.predictedDamage}血 (敌攻${tp.totalAttack}÷防${tp.defense})`;
+                badgeText = `原地 -${tp.predictedDamage}血 (敌攻${tp.totalAttack}÷防${tp.defense})`;
                 badgeColor = lethal ? '#ff5242' : GameConfig.COLORS.WARNING;
                 badgeBg = lethal ? 'rgba(229, 83, 68, 0.25)' : 'rgba(232, 155, 50, 0.18)';
             }
@@ -1267,16 +1269,17 @@ export class Renderer {
     }
 
     drawReachableTiles() {
-        if (this.state.phase !== 'adventurer' || !this.state.turnSystem || this.state.player.isMoving) return;
+        const planning = this.state.phase === 'energy';
+        if ((!planning && this.state.phase !== 'adventurer') || !this.state.turnSystem || this.state.player.isMoving) return;
 
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        const reachable = this.state.turnSystem.getReachableTiles();
+        const reachable = planning ? this.state.turnSystem.allocationMoves : this.state.turnSystem.getReachableTiles();
         if (reachable.length === 0) return;
 
-        const hovered = this.state.ui ? this.state.ui.hoveredTile : null;
+        const hovered = !planning && this.state.ui ? this.state.ui.hoveredTile : null;
         let hoveredNode = null;
 
         for (const t of reachable) {
