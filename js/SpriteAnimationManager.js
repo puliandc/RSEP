@@ -1,3 +1,4 @@
+import { createImage, isWeChatGame } from './Platform.js';
 import { GameConfig } from './GameConfig.js';
 
 // Default per-frame timing (ms) tuned for turn-based tactical games (4-frame loops)
@@ -25,7 +26,7 @@ export class SpriteAnimationManager {
         this.eventBus = eventBus;
         this.animations = new Map();
         this.spriteCache = new Map();
-        this.isWeChat = typeof wx !== 'undefined';
+        this.isWeChat = isWeChatGame();
         this.lastUpdateTime = Date.now();
     }
 
@@ -35,8 +36,6 @@ export class SpriteAnimationManager {
         if (this.isWeChat) {
             if (typeof wx.createOffscreenCanvas === 'function') {
                 canvas = wx.createOffscreenCanvas({ type: '2d', width, height });
-            } else if (typeof wx.createCanvas === 'function') {
-                canvas = wx.createCanvas();
             }
         } else if (typeof document !== 'undefined') {
             canvas = document.createElement('canvas');
@@ -235,7 +234,7 @@ export class SpriteAnimationManager {
      */
     loadFrameImage(src) {
         return new Promise((resolve, reject) => {
-            const image = this.isWeChat ? wx.createImage() : new Image();
+            const image = createImage();
 
             image.onload = () => {
                 const processed = this.removeWhiteBackground(image, src);

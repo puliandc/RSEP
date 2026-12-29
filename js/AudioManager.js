@@ -1,3 +1,6 @@
+import { isWeChatGame, readValue, writeValue } from './Platform.js';
+
+const MUTE_KEY = 'rsep_audio_muted';
 /**
  * AudioManager.js
  * 纯代码 Web Audio API 东方志怪国风音乐与音效合成引擎
@@ -30,7 +33,9 @@ export class AudioManager {
         this.sfxGain = null;
         this.reverbNode = null;
 
-        this.muted = this._loadMutedPreference();
+        this.muted = readValue(MUTE_KEY) === '1';
+        this.hidden = false;
+        this.unavailable = false;
         this.unlocked = false;
         this.currentTheme = 'none';
         this.actIndex = 0;
@@ -39,32 +44,22 @@ export class AudioManager {
         this._step = 0;
     }
 
-    _loadMutedPreference() {
-        try {
-            if (typeof localStorage !== 'undefined') {
-                return localStorage.getItem('rsep_audio_muted') === '1';
-            }
-        } catch (e) { }
-        return false;
-    }
-
-    _saveMutedPreference() {
-        try {
-            if (typeof localStorage !== 'undefined') {
-                localStorage.setItem('rsep_audio_muted', this.muted ? '1' : '0');
-            }
-        } catch (e) { }
-    }
-
     init() {
         if (this.ctx) return true;
-        if (typeof window === 'undefined') return false;
-
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return false;
-
+        if (this.unavailable) return false;
         try {
-            this.ctx = new AudioCtx();
+            if (isWeChatGame() && typeof wx.createWebAudioContext === 'function') {
+                this.ctx = wx.createWebAudioContext();
+            } else if (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioCtx();
+            } else {
+                this.unavailable = true;
+                return false;
+            }
+            // 支持精简版 Web Audio 的设备使用 PCM 合成，避免依赖振荡器和滤波器。
+            this.usePCM = typeof this.ctx.createOscillator !== 'function'
+                || typeof this.ctx.createBiquadFilter !== 'function';
             this.masterGain = this.ctx.createGain();
             this.masterGain.gain.value = this.muted ? 0 : 0.85;
 
@@ -75,7 +70,8 @@ export class AudioManager {
             this.sfxGain.gain.value = 0.68;
 
             // 构建古画石室混响脉冲 (Algorithmic Impulse Response)
-            this.reverbNode = this._createScrollHallReverb(1.5, 2.8);
+            this.reverbNode = !this.usePCM && typeof this.ctx.createConvolver === 'function'
+                ? this._createScrollHallReverb(1.5, 2.8) : null;
             const wetGain = this.ctx.createGain();
             wetGain.gain.value = 0.26;
 
@@ -90,7 +86,41 @@ export class AudioManager {
             this.masterGain.connect(this.ctx.destination);
             return true;
         } catch (err) {
+            this._disable(err);
             return false;
+        }
+    }
+
+    _disable(error) {
+        if (this._bgmTimer) clearInterval(this._bgmTimer);
+        this._bgmTimer = null;
+        this._contextAction('close');
+        this.ctx = this.masterGain = this.sfxGain = this.bgmGain = this.reverbNode = null;
+        this.unavailable = true;
+        console.warn('[RSEP] 设备音频能力不足，游戏将以静音运行', error);
+    }
+
+    _contextAction(action) {
+        if (!this.ctx || typeof this.ctx[action] !== 'function') return;
+        try {
+            const result = this.ctx[action]();
+            if (result && typeof result.catch === 'function') result.catch(() => {});
+        } catch (error) {
+            console.warn('[RSEP] 无法切换音频状态', action);
+        }
+    }
+
+    setHidden(hidden) {
+        if (this.hidden === hidden) return;
+        this.hidden = hidden;
+        if (!this.ctx) return;
+        if (hidden) {
+            if (this._bgmTimer) clearInterval(this._bgmTimer);
+            this._bgmTimer = null;
+            this._contextAction('suspend');
+        } else if (this.unlocked) {
+            this._contextAction('resume');
+            this._startSequencer();
         }
     }
 
@@ -116,9 +146,9 @@ export class AudioManager {
     }
 
     unlock() {
-        if (!this.init()) return;
+        if (this.hidden || !this.init()) return;
         if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => { });
+            this._contextAction('resume');
         }
         if (!this.unlocked) {
             this.unlocked = true;
@@ -131,11 +161,17 @@ export class AudioManager {
     toggleMute() {
         this.unlock();
         this.muted = !this.muted;
-        this._saveMutedPreference();
+        writeValue(MUTE_KEY, this.muted ? '1' : '0');
         if (this.masterGain && this.ctx) {
             const now = this.ctx.currentTime;
-            this.masterGain.gain.cancelScheduledValues(now);
-            this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.85, now, 0.04);
+            const gain = this.masterGain.gain;
+            const level = this.muted ? 0 : 0.85;
+            if (typeof gain.cancelScheduledValues === 'function' && typeof gain.setTargetAtTime === 'function') {
+                gain.cancelScheduledValues(now);
+                gain.setTargetAtTime(level, now, 0.04);
+            } else {
+                gain.value = level;
+            }
         }
         if (!this.muted) {
             this.play('click');
@@ -168,7 +204,7 @@ export class AudioManager {
             clearInterval(this._bgmTimer);
             this._bgmTimer = null;
         }
-        if (!this.ctx || this.currentTheme === 'none') return;
+        if (!this.ctx || this.hidden || !['title', 'explore', 'boss'].includes(this.currentTheme)) return;
 
         let stepMs = 310;
         if (this.currentTheme === 'title') stepMs = 360;
@@ -176,11 +212,19 @@ export class AudioManager {
         else if (this.currentTheme === 'boss') stepMs = 215;
 
         this._tickBgm();
-        this._bgmTimer = setInterval(() => this._tickBgm(), stepMs);
+        if (this.ctx) this._bgmTimer = setInterval(() => this._tickBgm(), stepMs);
     }
 
     _tickBgm() {
-        if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+        if (!this.ctx || this.hidden || this.muted || this.ctx.state === 'suspended') return;
+        try {
+            this._playStep();
+        } catch (error) {
+            this._disable(error);
+        }
+    }
+
+    _playStep() {
         const step = this._step % 32;
         this._step++;
 
@@ -280,8 +324,26 @@ export class AudioManager {
         }
     }
 
+    _playPCM(freq, duration, volume, dest, delay = 0, noise = false) {
+        const rate = this.ctx.sampleRate || 44100;
+        const length = Math.ceil(duration * rate);
+        const buffer = this.ctx.createBuffer(1, length, rate);
+        const data = buffer.getChannelData(0);
+        const omega = 2 * Math.PI * freq / rate;
+        for (let i = 0; i < length; i++) {
+            const envelope = Math.min(1, i / (rate * 0.006)) * (1 - i / length) ** 3;
+            const wave = noise ? Math.random() * 2 - 1 : Math.sin(i * omega);
+            data[i] = wave * envelope * volume;
+        }
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(dest || this.bgmGain);
+        source.start(this.ctx.currentTime + delay);
+    }
+
     _playGuqin(freq, duration = 0.7, volume = 0.2, wave = 'triangle') {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(freq, duration, volume);
         const now = this.ctx.currentTime;
 
         const osc1 = this.ctx.createOscillator();
@@ -320,6 +382,7 @@ export class AudioManager {
 
     _playXiao(freq, duration = 1.4, volume = 0.1) {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(freq, duration, volume);
         const now = this.ctx.currentTime;
 
         const osc = this.ctx.createOscillator();
@@ -357,6 +420,7 @@ export class AudioManager {
 
     _playTanggu(freq = 58, volume = 0.2, dest = null) {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(freq, 0.32, volume, dest);
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
@@ -379,6 +443,7 @@ export class AudioManager {
 
     _playWoodblock(freq = 820, volume = 0.1, dest = null, delaySec = 0) {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(freq, 0.08, volume, dest, delaySec);
         const now = this.ctx.currentTime + delaySec;
         const osc = this.ctx.createOscillator();
         const filter = this.ctx.createBiquadFilter();
@@ -406,6 +471,7 @@ export class AudioManager {
 
     _playBell(freq = 587.33, duration = 1.2, volume = 0.12, dest = null, delaySec = 0) {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(freq, duration, volume, dest, delaySec);
         const now = this.ctx.currentTime + delaySec;
         const ratios = [1, 2.02, 2.98];
         ratios.forEach((ratio, idx) => {
@@ -426,6 +492,7 @@ export class AudioManager {
 
     _playNoiseBurst(duration = 0.15, filterFreq = 1200, q = 1.5, volume = 0.25, delaySec = 0) {
         if (!this.ctx) return;
+        if (this.usePCM) return this._playPCM(0, duration, volume, this.sfxGain, delaySec, true);
         const now = this.ctx.currentTime + delaySec;
         const bufferSize = Math.max(256, Math.floor(this.ctx.sampleRate * duration));
         const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
@@ -455,10 +522,17 @@ export class AudioManager {
     }
 
     play(sfxName, options = {}) {
-        if (this.muted) return;
+        if (this.hidden || this.muted) return;
         this.unlock();
         if (!this.ctx) return;
+        try {
+            this._playEffect(sfxName, options);
+        } catch (error) {
+            this._disable(error);
+        }
+    }
 
+    _playEffect(sfxName, options) {
         const now = this.ctx.currentTime;
 
         switch (sfxName) {
@@ -602,6 +676,7 @@ export class AudioManager {
                 break;
 
             case 'error': {
+                if (this.usePCM) return this._playPCM(150, 0.15, 0.2, this.sfxGain);
                 const osc = this.ctx.createOscillator();
                 const gain = this.ctx.createGain();
                 osc.type = 'triangle';

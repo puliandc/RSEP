@@ -1,0 +1,88 @@
+{
+  "projectname": "画中诡事录",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "uglifyFileName": false,
+    "enhance": true,
+    "packNpmRelationList": [],
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "useCompilerPlugins": false
+  },
+  "compileType": "game",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "scripts"
+      },
+      {
+        "type": "folder",
+        "value": "tests"
+      },
+      {
+        "type": "folder",
+        "value": "coverage"
+      },
+      {
+        "type": "folder",
+        "value": "node_modules"
+      },
+      {
+        "type": "folder",
+        "value": "Temp"
+      },
+      {
+        "type": "folder",
+        "value": "dist"
+      },
+      {
+        "type": "folder",
+        "value": "build"
+      },
+      {
+        "type": "folder",
+        "value": "temp"
+      },
+      {
+        "type": "folder",
+        "value": "tmp"
+      },
+      {
+        "type": "folder",
+        "value": ".wrangler"
+      },
+      {
+        "type": "file",
+        "value": "test-dims.js"
+      },
+      {
+        "type": "file",
+        "value": "test-dims.png.js"
+      },
+      {
+        "type": "file",
+        "value": "test-dims2.png.js"
+      },
+      {
+        "type": "file",
+        "value": "vitest.config.js"
+      },
+      {
+        "type": "file",
+        "value": "worker.mjs"
+      },
+      {
+        "type": "file",
+        "value": "project.config.example.json"
+      }
+    ],
+    "include": []
+  },
+  "isGameTourist": false
+}

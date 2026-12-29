@@ -16,3 +16,7 @@ Temp/
 tmp/
 temp/
 .wrangler/
+
+# 微信开发者工具本机配置，公共模板见 project.config.example.json
+/project.config.json
+/project.private.config.json

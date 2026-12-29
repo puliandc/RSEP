@@ -1,3 +1,5 @@
+import { isWeChatGame, readValue, writeValue } from './Platform.js';
+import { spriteManifest, tileManifest } from './AssetManifests.js';
 import { GameState } from './GameState.js';
 import { GameConfig } from './GameConfig.js';
 import { TurnSystem } from './TurnSystem.js';
@@ -18,8 +20,6 @@ import PanelComponent from './render/ui/PanelComponent.js';
 import HeaderPanel from './render/ui/HeaderPanel.js';
 
 const TILE_SUBPACKAGE_NAME = 'tiles';
-const FLOOR_TILE_MANIFEST_PATH = 'assets/tiles/dungeon_tiles/tile-manifest.json';
-const OBSTACLE_TILE_MANIFEST_PATH = 'assets/tiles/obstacles/tile-manifest.json';
 const EXIT_TILE_PATH = 'assets/tiles/exit.png';
 const TILE_CACHE_KEYS = {
     floor: 'floor',
@@ -61,17 +61,11 @@ export default class Main {
          * 否则使用浏览器高精度 DPR 画布与响应式画轴舞台
          */
         this.canvas = null;
-        this.isWeChatGame = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
+        this.isWeChatGame = isWeChatGame();
         if (this.isWeChatGame) {
             this.canvas = wx.createCanvas();
 
-            const sysInfo = wx.getSystemInfoSync();
-            this.dpr = typeof sysInfo.pixelRatio === 'number' && sysInfo.pixelRatio > 0 ? sysInfo.pixelRatio : 1;
-            this.logicalWidth = sysInfo.windowWidth;
-            this.logicalHeight = sysInfo.windowHeight;
-
-            this.canvas.width = Math.floor(this.logicalWidth * this.dpr);
-            this.canvas.height = Math.floor(this.logicalHeight * this.dpr);
+            this.syncWeChatCanvasSize();
         } else {
             this.canvas = document.getElementById('gameCanvas');
             if (!this.canvas) {
@@ -114,16 +108,32 @@ export default class Main {
         this.viewport = { scale: 1, offsetX: 0, offsetY: 0 };
         this.updateViewport();
 
-        this.drag = {
-            dieId: null,
-            startX: 0,
-            startY: 0,
-            moved: false
-        };
+        this.onPointerCancel();
 
         this.uiComponents = {};
 
-        if (!this.isWeChatGame && typeof window !== 'undefined') {
+        if (this.isWeChatGame) {
+            if (typeof wx.onWindowResize === 'function') {
+                wx.onWindowResize(() => {
+                    this.inputManager.cancelTouch();
+                    this.syncWeChatCanvasSize();
+                    this.renderer.resize(this.logicalWidth, this.logicalHeight, this.dpr);
+                    this.updateViewport();
+                });
+            }
+            if (typeof wx.onHide === 'function' && typeof wx.onShow === 'function') {
+                wx.onHide(() => {
+                    this.hidden = true;
+                    this.inputManager.cancelTouch();
+                    this.audioManager.setHidden(true);
+                });
+                wx.onShow(() => {
+                    this.hidden = false;
+                    this.audioManager.setHidden(false);
+                    this.spriteAnimationManager.lastUpdateTime = Date.now();
+                });
+            }
+        } else if (typeof window !== 'undefined') {
             window.__RSEP_GAME__ = this;
             this._boundResize = () => {
                 this.syncBrowserCanvasSize();
@@ -146,6 +156,40 @@ export default class Main {
         this.loadSprites();
         this.loadTiles();
         this.start();
+    }
+
+    syncWeChatCanvasSize() {
+        const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+        this.logicalWidth = info.windowWidth || info.screenWidth || this.canvas.width;
+        this.logicalHeight = info.windowHeight || info.screenHeight || this.canvas.height;
+        this.dpr = info.pixelRatio > 0 ? info.pixelRatio : 1;
+        this.canvas.width = Math.floor(this.logicalWidth * this.dpr);
+        this.canvas.height = Math.floor(this.logicalHeight * this.dpr);
+        this.canvas.logicalWidth = this.logicalWidth;
+        this.canvas.logicalHeight = this.logicalHeight;
+        this.canvas.devicePixelRatio = this.dpr;
+
+        // 画面与触控共享胶囊下方的安全区域。工具未返回有效胶囊位置时预留一行。
+        const area = info.safeArea || {};
+        let menuBottom = 0;
+        if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
+            try {
+                const rect = wx.getMenuButtonBoundingClientRect();
+                if (rect && rect.bottom > 0 && rect.bottom < this.logicalHeight / 2) {
+                    menuBottom = rect.bottom;
+                }
+            } catch (error) {
+                console.warn('[RSEP] 未获取到胶囊位置，使用默认顶部留白');
+            }
+        }
+        const left = Math.max(0, area.left || 0);
+        const right = Math.min(this.logicalWidth, area.right || this.logicalWidth);
+        const safeTop = Math.max(0, area.top || info.statusBarHeight || 0);
+        const top = Math.max(safeTop, menuBottom || safeTop + 36) + 4;
+        const bottom = Math.min(this.logicalHeight, area.bottom || this.logicalHeight);
+        this.playArea = right > left && bottom > top
+            ? { left, top, width: right - left, height: bottom - top }
+            : null;
     }
 
     syncBrowserCanvasSize() {
@@ -177,28 +221,26 @@ export default class Main {
             fastestTurns: null
         };
         try {
-            if (typeof localStorage !== 'undefined') {
-                const raw = localStorage.getItem(RECORD_STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    return {
-                        bestFloor: Math.max(1, Number(parsed.bestFloor) || 1),
-                        victories: Math.max(0, Number(parsed.victories) || 0),
-                        clearedClasses: Array.isArray(parsed.clearedClasses) ? parsed.clearedClasses : [],
-                        fastestTurns: parsed.fastestTurns || null
-                    };
-                }
+            const raw = readValue(RECORD_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                return {
+                    bestFloor: Math.max(1, Number(parsed.bestFloor) || 1),
+                    victories: Math.max(0, Number(parsed.victories) || 0),
+                    clearedClasses: Array.isArray(parsed.clearedClasses) ? parsed.clearedClasses : [],
+                    fastestTurns: parsed.fastestTurns || null
+                };
             }
-        } catch (e) { }
+        } catch (error) {
+            console.warn('[RSEP] 未读取到有效战绩，使用初始记录');
+        }
         return fallback;
     }
 
     saveBestRecord() {
-        try {
-            if (typeof localStorage !== 'undefined' && this.gameState.bestRecord) {
-                localStorage.setItem(RECORD_STORAGE_KEY, JSON.stringify(this.gameState.bestRecord));
-            }
-        } catch (e) { }
+        if (this.gameState && this.gameState.bestRecord) {
+            writeValue(RECORD_STORAGE_KEY, JSON.stringify(this.gameState.bestRecord));
+        }
     }
 
     recordRunEnd(isVictory = false) {
@@ -252,11 +294,9 @@ export default class Main {
             }
         }
 
-        if (this.gameState.bestRecord) {
-            this.gameState.bestRecord.bestFloor = Math.max(
-                this.gameState.bestRecord.bestFloor || 1,
-                levelData.id
-            );
+        // 启动只读战绩，进到新的最高层才落盘。
+        if (this.gameState.bestRecord && levelData.id > this.gameState.bestRecord.bestFloor) {
+            this.gameState.bestRecord.bestFloor = levelData.id;
             this.saveBestRecord();
         }
 
@@ -319,66 +359,23 @@ export default class Main {
     }
 
     async loadSprites() {
-        const manifestPaths = [];
-
-        Object.values(CLASS_SPRITE_MAP).forEach((spriteName) => {
-            manifestPaths.push(`assets/sprites/adventurer/${spriteName}/sprite-manifest.json`);
-        });
-
-        Object.values(MONSTER_SPRITE_MAP).forEach((spriteName) => {
-            manifestPaths.push(`assets/sprites/monster/${spriteName}/sprite-manifest.json`);
-        });
-
-        const loadPromises = manifestPaths.map(async (path) => {
+        const manifests = [
+            ...Object.values(CLASS_SPRITE_MAP).map(name => spriteManifest('adventurer', name)),
+            ...Object.values(MONSTER_SPRITE_MAP).map(name => spriteManifest('monster', name))
+        ];
+        const results = await Promise.all(manifests.map(async (manifest) => {
             try {
-                let manifest;
-
-                if (this.isWeChatGame) {
-                    manifest = await new Promise((resolve, reject) => {
-                        const fs = wx.getFileSystemManager();
-                        fs.readFile({
-                            filePath: path,
-                            encoding: 'utf8',
-                            success: (res) => {
-                                try {
-                                    const data = JSON.parse(res.data);
-                                    resolve(data);
-                                } catch (e) {
-                                    reject(new Error(`Failed to parse JSON for ${path}: ${e.message}`));
-                                }
-                            },
-                            fail: (err) => {
-                                reject(new Error(`Failed to read file ${path}: ${err.errMsg}`));
-                            }
-                        });
-                    });
-                } else {
-                    const response = await fetch(path);
-                    if (!response.ok) {
-                        throw new Error(`Failed to fetch ${path}: ${response.status}`);
-                    }
-                    manifest = await response.json();
-                }
-
-                const basePath = path.lastIndexOf('/') >= 0 ? path.slice(0, path.lastIndexOf('/')) : '';
-                if (manifest && typeof manifest === 'object') {
-                    manifest.basePath = basePath;
-                }
                 await this.spriteAnimationManager.loadSpriteManifest(manifest);
+                return true;
             } catch (error) {
-                console.warn(`Failed to load sprite manifest ${path}:`, error);
-                return null;
+                console.warn('[Main] Failed to load sprite', manifest.name, error);
+                return false;
             }
+        }));
+        this.eventBus.emit('SPRITE_LOADING_COMPLETE', {
+            total: manifests.length,
+            loaded: results.filter(Boolean).length
         });
-
-        await Promise.all(loadPromises);
-
-        if (this.eventBus) {
-            this.eventBus.emit('SPRITE_LOADING_COMPLETE', {
-                total: manifestPaths.length,
-                loaded: manifestPaths.length
-            });
-        }
 
         this.gameState.monsters.forEach(monster => {
             const spriteId = MONSTER_SPRITE_MAP[monster.type];
@@ -396,80 +393,24 @@ export default class Main {
     }
 
     async loadTiles() {
-        const floorManifestPath = FLOOR_TILE_MANIFEST_PATH;
-        const obstacleManifestPath = OBSTACLE_TILE_MANIFEST_PATH;
-
-        const readJson = async (filePath) => {
-            if (this.isWeChatGame) {
-                return await new Promise((resolve, reject) => {
-                    const fs = wx.getFileSystemManager();
-                    fs.readFile({
-                        filePath,
-                        encoding: 'utf8',
-                        success: (res) => {
-                            try {
-                                resolve(JSON.parse(res.data));
-                            } catch (e) {
-                                reject(new Error(`Failed to parse JSON for ${filePath}: ${e.message}`));
-                            }
-                        },
-                        fail: (err) => {
-                            reject(new Error(`Failed to read file ${filePath}: ${err.errMsg || err}`));
-                        }
+        try {
+            if (this.isWeChatGame && typeof wx.loadSubpackage === 'function') {
+                await new Promise((resolve, reject) => {
+                    wx.loadSubpackage({
+                        name: TILE_SUBPACKAGE_NAME,
+                        success: resolve,
+                        fail: reject
                     });
                 });
             }
-
-            const response = await fetch(filePath);
-            if (!response.ok) {
-                throw new Error(`Failed to fetch ${filePath}: ${response.status}`);
-            }
-            return await response.json();
-        };
-
-        try {
-            if (this.isWeChatGame && typeof wx !== 'undefined' && typeof wx.loadSubpackage === 'function') {
-                try {
-                    await new Promise((resolve, reject) => {
-                        wx.loadSubpackage({
-                            name: TILE_SUBPACKAGE_NAME,
-                            success: (res) => resolve(res),
-                            fail: (err) => reject(err)
-                        });
-                    });
-                } catch (error) { }
-            }
-
-            let floorManifest = null;
-            let obstacleManifest = null;
-
-            try {
-                floorManifest = await readJson(floorManifestPath);
-            } catch (error) {
-                console.warn('[Main] Failed to load floor tile manifest', error.message || error);
-            }
-
-            try {
-                obstacleManifest = await readJson(obstacleManifestPath);
-            } catch (error) {
-                console.warn('[Main] Failed to load obstacle tile manifest', error.message || error);
-            }
-
-            if (floorManifest && Array.isArray(floorManifest.tiles)) {
-                if (!floorManifest.basePath) {
-                    floorManifest.basePath = floorManifestPath.slice(0, floorManifestPath.lastIndexOf('/'));
-                }
-                await this.imageLoader.preloadTiles(floorManifest, { cacheKey: TILE_CACHE_KEYS.floor });
-                this.gameState.tileSetSizes.floor = floorManifest.tiles.length;
-            }
-
-            if (obstacleManifest && Array.isArray(obstacleManifest.tiles)) {
-                if (!obstacleManifest.basePath) {
-                    obstacleManifest.basePath = obstacleManifestPath.slice(0, obstacleManifestPath.lastIndexOf('/'));
-                }
-                await this.imageLoader.preloadTiles(obstacleManifest, { cacheKey: TILE_CACHE_KEYS.obstacle });
-                this.gameState.tileSetSizes.obstacle = obstacleManifest.tiles.length;
-            }
+            const floor = tileManifest('dungeon_tiles');
+            const obstacle = tileManifest('obstacles');
+            await Promise.all([
+                this.imageLoader.preloadTiles(floor, { cacheKey: TILE_CACHE_KEYS.floor }),
+                this.imageLoader.preloadTiles(obstacle, { cacheKey: TILE_CACHE_KEYS.obstacle })
+            ]);
+            this.gameState.tileSetSizes.floor = floor.tiles.length;
+            this.gameState.tileSetSizes.obstacle = obstacle.tiles.length;
 
             try {
                 const exitImage = await this.imageLoader.loadImage(EXIT_TILE_PATH);
@@ -517,13 +458,13 @@ export default class Main {
     }
 
     updateViewport() {
-        const size = this.getLogicalSize();
+        const size = this.playArea || this.getLogicalSize();
         const designW = GameConfig.DESIGN_WIDTH;
         const designH = GameConfig.DESIGN_HEIGHT;
 
         const scale = Math.min(size.width / designW, size.height / designH);
-        const offsetX = (size.width - designW * scale) / 2;
-        const offsetY = (size.height - designH * scale) / 2;
+        const offsetX = Math.round((size.left || 0) + (size.width - designW * scale) / 2);
+        const offsetY = Math.round((size.top || 0) + (size.height - designH * scale) / 2);
 
         this.viewport = { scale, offsetX, offsetY };
         if (this.renderer) {
@@ -539,14 +480,14 @@ export default class Main {
     }
 
     resolveRequestAnimationFrame() {
+        if (this.canvas && typeof this.canvas.requestAnimationFrame === 'function') {
+            return (callback) => this.canvas.requestAnimationFrame(callback);
+        }
         if (typeof requestAnimationFrame === 'function') {
             return (callback) => requestAnimationFrame(callback);
         }
         if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
             return (callback) => window.requestAnimationFrame(callback);
-        }
-        if (this.canvas && typeof this.canvas.requestAnimationFrame === 'function') {
-            return (callback) => this.canvas.requestAnimationFrame(callback);
         }
         return function (callback) {
             return setTimeout(callback, 1000 / 60);
@@ -554,6 +495,10 @@ export default class Main {
     }
 
     loop() {
+        if (this.hidden) {
+            this._requestAnimationFrame(this._boundLoop);
+            return;
+        }
         if (this.turnSystem && typeof this.turnSystem.update === 'function') {
             this.turnSystem.update();
         }
@@ -1067,8 +1012,9 @@ export default class Main {
             return true;
         }
 
-        // 7. 顶部状态栏（保留连续 5 次点击调试跳关）
+        // 7. 微信端不启用网页测试用的连续点击跳关。
         if (this.hitTestRect(x, y, layout.header)) {
+            if (this.isWeChatGame) return true;
             this._debugClickCount = (this._debugClickCount || 0) + 1;
             if (this._debugTimer) clearTimeout(this._debugTimer);
             this._debugTimer = setTimeout(() => { this._debugClickCount = 0; }, 1000);
@@ -1374,7 +1320,24 @@ export default class Main {
         this.canvas.style.cursor = pointer ? 'pointer' : 'default';
     }
 
+    onPointerCancel() {
+        const ui = this.gameState.ui;
+        ui.isSliding = false;
+        ui.hoveredTile = ui.hoveredSlot = null;
+        this.resetDrag();
+    }
+
+    resetDrag() {
+        const ui = this.gameState.ui;
+        ui.draggingDiceId = null;
+        ui.dragX = ui.dragY = ui.dragOffsetX = ui.dragOffsetY = 0;
+        this.drag = { dieId: null, startX: 0, startY: 0, moved: false, fromAssignedSlot: null };
+    }
+
     onPointerUp(x, y) {
+        if (this.isWeChatGame) {
+            this.gameState.ui.hoveredTile = this.gameState.ui.hoveredSlot = null;
+        }
         if (this.gameState.phase === 'class_selection' && this.gameState.ui.isSliding) {
             this.gameState.ui.isSliding = false;
             const dx = x - this.gameState.ui.slideStartX;
@@ -1398,12 +1361,7 @@ export default class Main {
         const wasMoved = Boolean(this.drag && this.drag.moved);
         const fromSlot = this.drag ? this.drag.fromAssignedSlot : null;
 
-        this.gameState.ui.draggingDiceId = null;
-        this.gameState.ui.dragX = 0;
-        this.gameState.ui.dragY = 0;
-        this.gameState.ui.dragOffsetX = 0;
-        this.gameState.ui.dragOffsetY = 0;
-        this.drag = { dieId: null, startX: 0, startY: 0, moved: false, fromAssignedSlot: null };
+        this.resetDrag();
 
         if (!wasMoved) {
             // 轻点而非拖拽

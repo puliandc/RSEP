@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
+    "configure:wechat": "node scripts/configure-wechat.mjs",
     "build": "node scripts/build-web.mjs",
     "deploy": "node scripts/build-web.mjs && CI=true npx wrangler deploy",
     "test": "vitest",

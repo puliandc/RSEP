@@ -1,4 +1,4 @@
-import { EventBus } from './core/EventBus.js';
+import { createImage } from './Platform.js';
 
 export class ImageLoader {
   constructor(eventBus) {
@@ -27,12 +27,8 @@ export class ImageLoader {
     };
   }
 
-  createImage(src) {
-    if (typeof wx !== 'undefined') {
-      return wx.createImage();
-    } else {
-      return new Image();
-    }
+  createImage() {
+    return createImage();
   }
 
   async loadImage(src, retries = 3) {

@@ -1,3 +1,4 @@
+import { isWeChatGame } from '../Platform.js';
 import { GameConfig } from '../GameConfig.js';
 import { ClassData, getSwordReserveValue } from '../ClassSystem.js';
 import HeaderPanel from './ui/HeaderPanel.js';
@@ -41,9 +42,22 @@ export class Renderer {
 
         this.imageLoader = gameState.imageLoader || null;
 
-        const isWeChat = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
-        this.staticCanvas = isWeChat ? wx.createCanvas() : document.createElement('canvas');
-        this.staticCtx = this.staticCanvas.getContext('2d');
+        const isWeChat = isWeChatGame();
+        // 只有 Main 创建主画布。没有可用 2D 离屏画布时直接画在主画布上。
+        this.staticCanvas = null;
+        this.staticCtx = null;
+        try {
+            if (!isWeChat) {
+                this.staticCanvas = document.createElement('canvas');
+            } else if (typeof wx.createOffscreenCanvas === 'function') {
+                this.staticCanvas = wx.createOffscreenCanvas({
+                    type: '2d', width: canvas.width, height: canvas.height
+                });
+            }
+            if (this.staticCanvas) this.staticCtx = this.staticCanvas.getContext('2d');
+        } catch (error) {
+            console.warn('[Renderer] 设备未启用离屏画布，使用主画布绘制');
+        }
         this.gridDirty = true;
 
         this.fadeAlpha = 1.0;
@@ -74,7 +88,7 @@ export class Renderer {
             this.state.phase === 'class_selection'
         );
 
-        if (!isFullScreenOverlay) {
+        if (!isFullScreenOverlay && this.staticCtx) {
             if (this.staticCanvas.width !== physW || this.staticCanvas.height !== physH) {
                 this.staticCanvas.width = physW;
                 this.staticCanvas.height = physH;
@@ -90,6 +104,8 @@ export class Renderer {
             this._configureCrispContext(this.ctx);
             this.ctx.clearRect(0, 0, physW, physH);
             this.ctx.drawImage(this.staticCanvas, 0, 0, physW, physH, 0, 0, physW, physH);
+        } else if (!isFullScreenOverlay) {
+            this.drawStaticLayer(width, height);
         } else {
             this.ctx.setTransform(1, 0, 0, 1, 0, 0);
             this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
@@ -190,7 +206,7 @@ export class Renderer {
 
     drawStaticLayer(width, height) {
         const mainCtx = this.ctx;
-        this.ctx = this.staticCtx;
+        this.ctx = this.staticCtx || mainCtx;
 
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this._configureCrispContext(this.ctx);
@@ -1175,9 +1191,9 @@ export class Renderer {
                 // 已置入槽位：绘制虚影凹槽，点击可一键撤回
                 this.ctx.strokeStyle = 'rgba(223, 177, 91, 0.28)';
                 this.ctx.lineWidth = 2;
-                this.ctx.setLineDash([5, 4]);
+                if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([5, 4]);
                 this.ctx.strokeRect(rect.x + 6, rect.y + 6, rect.w - 12, rect.h - 12);
-                this.ctx.setLineDash([]);
+                if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
 
                 this.ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
                 this.ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
@@ -1377,7 +1393,7 @@ export class Renderer {
 
         this.ctx.save();
         this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([6, 6]);
+        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([6, 6]);
         this.ctx.strokeStyle = tp.predictedDamage > 0
             ? 'rgba(229, 83, 68, 0.55)'
             : 'rgba(77, 163, 232, 0.40)';
@@ -1390,7 +1406,7 @@ export class Renderer {
             this.ctx.lineTo(px, py);
             this.ctx.stroke();
         }
-        this.ctx.setLineDash([]);
+        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
         this.ctx.restore();
     }
 
@@ -1415,12 +1431,12 @@ export class Renderer {
                     this.ctx.fillRect(rx + 4, ry + 4, ts - 8, ts - 8);
                     this.ctx.strokeStyle = 'rgba(229, 83, 68, 0.78)';
                     this.ctx.lineWidth = 1.5;
-                    this.ctx.setLineDash([5, 4]);
+                    if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([5, 4]);
                     this.ctx.strokeRect(rx + 5, ry + 5, ts - 10, ts - 10);
                 }
             }
         }
-        this.ctx.setLineDash([]);
+        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
         // Highlight inspected monster tile with amber selection frame
         const mx = ox + m.x * ts;
         const my = oy + m.y * ts;

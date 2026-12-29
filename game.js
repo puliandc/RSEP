@@ -1,4 +1,4 @@
-import Main from './js/main';
+import Main from './js/main.js';
 
 // 全局错误捕获逻辑 (微信小游戏)
 if (typeof wx !== 'undefined' && typeof wx.onError === 'function') {

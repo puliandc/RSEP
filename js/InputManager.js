@@ -4,19 +4,20 @@ export class InputManager {
     constructor(canvas, gameInstance) {
         this.canvas = canvas;
         this.game = gameInstance;
+        this.activeTouch = null;
 
         this._boundHandleTouch = this.handleTouch.bind(this);
         this._boundHandleClick = this.handleClick.bind(this);
 
-        // Detect WeChat environment
-        const isWeChat = typeof wx !== 'undefined' && typeof wx.onTouchStart === 'function';
-
-        if (isWeChat) {
+        if (this.game.isWeChatGame && typeof wx.onTouchStart === 'function'
+            && typeof wx.onTouchMove === 'function' && typeof wx.onTouchEnd === 'function') {
             // Prioritize native WeChat APIs for better reliability
             wx.onTouchStart((e) => this.handleTouch(e, 'touchstart'));
             wx.onTouchMove((e) => this.handleTouch(e, 'touchmove'));
             wx.onTouchEnd((e) => this.handleTouch(e, 'touchend'));
-            console.log('[InputManager] 使用 wx.onTouch 原生接口');
+            if (typeof wx.onTouchCancel === 'function') {
+                wx.onTouchCancel((e) => this.handleTouch(e, 'touchcancel'));
+            }
         } else {
             const addListener = this.canvas && typeof this.canvas.addEventListener === 'function'
                 ? this.canvas.addEventListener.bind(this.canvas)
@@ -26,6 +27,7 @@ export class InputManager {
                 addListener('touchstart', this._boundHandleTouch, { passive: false });
                 addListener('touchmove', this._boundHandleTouch, { passive: false });
                 addListener('touchend', this._boundHandleTouch, { passive: false });
+                addListener('touchcancel', this._boundHandleTouch, { passive: false });
                 addListener('mousedown', this._boundHandleClick);
                 addListener('mousemove', this._boundHandleClick);
                 addListener('mouseup', this._boundHandleClick);
@@ -35,6 +37,7 @@ export class InputManager {
     }
 
     getCanvasOffset() {
+        if (this.game.isWeChatGame) return { left: 0, top: 0 };
         if (this.canvas && typeof this.canvas.getBoundingClientRect === 'function') {
             try {
                 const rect = this.canvas.getBoundingClientRect();
@@ -75,15 +78,35 @@ export class InputManager {
         }
 
         const type = overrideType || (e && e.type ? e.type : 'touchstart');
-        const touches = (e && e.touches && e.touches.length > 0) ? e.touches : (e && e.changedTouches ? e.changedTouches : []);
-        const touch = touches[0];
+        const ended = type === 'touchend' || type === 'touchcancel';
+        const changed = e && e.changedTouches;
+        const touches = changed && changed.length ? changed : (!ended && e ? e.touches : null);
+        if (!touches || !touches.length) {
+            if (ended) this.cancelTouch();
+            return;
+        }
 
+        // 同一手势始终跟踪首个触点，第二根手指抬起时不提交配骰。
+        const idOf = t => t.identifier == null ? 0 : t.identifier;
+        if (type === 'touchstart') {
+            if (this.activeTouch !== null) return;
+            this.activeTouch = idOf(touches[0]);
+        }
+        const touch = Array.from(touches).find(t => idOf(t) === this.activeTouch);
         if (!touch) return;
-
-        const x = typeof touch.clientX === 'number' ? touch.clientX : (typeof touch.x === 'number' ? touch.x : 0);
-        const y = typeof touch.clientY === 'number' ? touch.clientY : (typeof touch.y === 'number' ? touch.y : 0);
-
+        const x = typeof touch.clientX === 'number' ? touch.clientX : touch.x;
+        const y = typeof touch.clientY === 'number' ? touch.clientY : touch.y;
+        if (type === 'touchcancel' || !Number.isFinite(x) || !Number.isFinite(y)) {
+            this.cancelTouch();
+            return;
+        }
+        if (ended) this.activeTouch = null;
         this.processPointer(type, x, y);
+    }
+
+    cancelTouch() {
+        this.activeTouch = null;
+        this.game.onPointerCancel();
     }
 
     handleClick(e) {
@@ -101,21 +124,9 @@ export class InputManager {
     }
 
     processPointer(type, x, y) {
-        // WeChat environment detection
-        const isWeChat = typeof wx !== 'undefined' && typeof wx.onTouchStart === 'function';
-
-        // Adjust for canvas offset. On WeChat, we assume the canvas covers the full screen or is aligned to top-left.
-        let localX, localY;
-
-        if (isWeChat) {
-            // Bypass getBoundingClientRect on WeChat as it's unreliable and usually 0,0 anyway.
-            localX = x;
-            localY = y;
-        } else {
-            const offset = this.getCanvasOffset();
-            localX = x - offset.left;
-            localY = y - offset.top;
-        }
+        const offset = this.getCanvasOffset();
+        const localX = x - offset.left;
+        const localY = y - offset.top;
 
         let virtualX = localX;
         let virtualY = localY;
@@ -125,11 +136,6 @@ export class InputManager {
             const virtual = this.game.transformToVirtual(localX, localY);
             virtualX = virtual.x;
             virtualY = virtual.y;
-        }
-
-        // Add detailed coordinate logs for debugging on real devices
-        if (type === 'touchstart' || type === 'mousedown') {
-            console.log(`[Input] Raw:(${Math.round(x)},${Math.round(y)}) -> Virtual:(${Math.round(virtualX)},${Math.round(virtualY)})`);
         }
 
         const isDragging = this.game && this.game.gameState && this.game.gameState.ui && this.game.gameState.ui.draggingDiceId;

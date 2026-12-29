@@ -267,12 +267,12 @@ export class AnimationManager {
         ctx.globalAlpha = Math.max(0, alpha * 0.85);
         ctx.strokeStyle = '#df493a';
         ctx.lineWidth = 4;
-        ctx.setLineDash([8, 6]);
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([8, 6]);
         ctx.beginPath();
         ctx.moveTo(Math.round(anim.x), Math.round(anim.y));
         ctx.lineTo(Math.round(anim.targetX), Math.round(anim.targetY));
         ctx.stroke();
-        ctx.setLineDash([]);
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     }
 
     renderDust(ctx, anim, progress) {
