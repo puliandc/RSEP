@@ -99,7 +99,7 @@ class SlotComponent extends Component {
 
         const border = this.isHighlighted
             ? GameConfig.COLORS.ACTIVE
-            : (isLockedRange ? '#473d56' : slotColor);
+            : (isLockedRange ? GameConfig.COLORS.DISABLED : slotColor);
 
         drawPixelPlaque(ctx, x, y, w, h, {
             bg,
@@ -114,13 +114,13 @@ class SlotComponent extends Component {
         ctx.save();
 
         // Top colored header strip
-        ctx.fillStyle = isLockedRange ? 'rgba(176, 107, 227, 0.14)' : slotColor;
-        ctx.globalAlpha = isLockedRange ? 0.55 : 0.22;
+        ctx.fillStyle = isLockedRange ? GameConfig.COLORS.DISABLED : slotColor;
+        ctx.globalAlpha = 0.22;
         ctx.fillRect(x + 4, y + 4, w - 8, 34);
         ctx.globalAlpha = 1.0;
 
         // Label inside top strip
-        ctx.fillStyle = isLockedRange ? '#bfb0ce' : ({
+        ctx.fillStyle = isLockedRange ? GameConfig.COLORS.LOCKED_TEXT : ({
             footwork: '#6cf0df', subjugation: '#ff998b', goldenBell: '#91cbff', range: '#d3a2ff'
         })[this.type];
         ctx.font = `bold 29px ${GameConfig.FONTS.UI}`;
@@ -133,7 +133,8 @@ class SlotComponent extends Component {
         // 首轮选骰时，箭头左侧已显示基础值。上方提示落槽，底行保留预伤或破防试算。
         const placeHere = preview && practiceSlot === this.type;
         const baseText = placeHere ? '放这里' : bonus ? `基${this.baseValue}+${bonus}` : `基${this.baseValue}`;
-        ctx.fillStyle = placeHere || bonus ? GameConfig.COLORS.ACTIVE : '#d5c8b7';
+        ctx.fillStyle = isLockedRange ? GameConfig.COLORS.LOCKED_TEXT
+            : placeHere || bonus ? GameConfig.COLORS.ACTIVE : '#d5c8b7';
         ctx.font = `bold 26px ${GameConfig.FONTS.UI}`;
         ctx.textAlign = 'right';
         ctx.fillText(baseText, x + w - 10, y + 22, w - 82);
@@ -154,7 +155,7 @@ class SlotComponent extends Component {
         const compact = action || (this.phase === 'energy' && !this.assignedCount);
         const sx = Math.round(x + w / 2);
         const valueX = this.assignedCount && !action ? x + 106 : sx;
-        ctx.fillStyle = isLockedRange ? '#ddd4ec' : GameConfig.COLORS.TEXT;
+        ctx.fillStyle = isLockedRange ? GameConfig.COLORS.LOCKED_TEXT : GameConfig.COLORS.TEXT;
         ctx.font = `bold ${valueText.length >= 4 ? 32 : 38}px ${GameConfig.FONTS.NUM}`;
         ctx.textAlign = 'center';
         ctx.fillText(valueText, valueX, y + (compact ? 66 : 80), this.assignedCount && !action ? 80 : w - 12);
@@ -164,7 +165,9 @@ class SlotComponent extends Component {
             const hints = { footwork: '直2 · 斜3', subjugation: '破防出剑', goldenBell: '抵挡合击', range: '最远距离' };
             const prompt = isLockedRange ? (bonus ? '地印加成' : '固定') : this.type === 'range' ? '符箓' : '放骰';
             ctx.font = `bold 26px ${GameConfig.FONTS.UI}`;
-            ctx.fillStyle = this.isHighlighted ? GameConfig.COLORS.ACTIVE : '#e3d7e2';
+            const guided = !action && practiceSlot === this.type;
+            ctx.fillStyle = isLockedRange ? GameConfig.COLORS.LOCKED_TEXT
+                : guided || this.isHighlighted ? GameConfig.COLORS.ACTIVE : '#e3d7e2';
             ctx.fillText(action ? hints[this.type] : prompt + shortcut, sx, y + h - 21, w - 16);
         }
         ctx.restore();

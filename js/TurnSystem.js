@@ -554,11 +554,16 @@ export class TurnSystem {
     }
 
     hasLineOfSight(x0, y0, x1, y1) {
+        return this.firstBlockingWall(x0, y0, x1, y1) === null;
+    }
+
+    // 返回首面石障，畅通返回 null。非法端点返回 undefined，不可出剑也不标记石障。
+    firstBlockingWall(x0, y0, x1, y1) {
         // 视线每次走一整格。缺失或带小数的终点永远不可能到达。
         const grid = this.state.grid;
         if (!grid || !Number.isInteger(x0) || !Number.isInteger(y0) || !Number.isInteger(x1) || !Number.isInteger(y1)
             || x0 < 0 || x0 >= grid.cols || x1 < 0 || x1 >= grid.cols
-            || y0 < 0 || y0 >= grid.rows || y1 < 0 || y1 >= grid.rows) return false;
+            || y0 < 0 || y0 >= grid.rows || y1 < 0 || y1 >= grid.rows) return undefined;
         const dx = Math.abs(x1 - x0);
         const dy = Math.abs(y1 - y0);
         const sx = (x0 < x1) ? 1 : -1;
@@ -572,14 +577,15 @@ export class TurnSystem {
             if (x === x1 && y === y1) break;
 
             if (x !== x0 || y !== y0) {
-                if (this.state.walls.some(w => w.x === x && w.y === y)) return false;
+                const wall = this.state.walls.find(w => w.x === x && w.y === y);
+                if (wall) return wall;
             }
 
             let e2 = 2 * err;
             if (e2 > -dy) { err -= dy; x += sx; }
             if (e2 < dx) { err += dx; y += sy; }
         }
-        return true;
+        return null;
     }
 
     getMonstersInRange(p = this.state.player) {
@@ -662,7 +668,7 @@ export class TurnSystem {
         // 进退两步分别消耗轻功。最后一剑后才引导撤步，地印按实际余点重算。
         const retreat = matched && !cue.hits && (cue.beforeMove ? cue.tile : cue.retreat);
         this.state.selectedTile = retreat
-            ? { ...retreat, withdraw: true, threat: this.calculateThreatPreview(null, retreat) }
+            ? { ...retreat, withdraw: true, threat: this.calculateThreatPreview(null, retreat, true) }
             : null;
         if (killed && this.state.school && !this.state.monsters.some(m => m.hp > 0)) this.finishSchool(true);
         else if (killed && isGuide(this.state.riddle, monster)) this.checkRiddleEnd();
@@ -679,7 +685,7 @@ export class TurnSystem {
         if (fixedBattle || !threatPreview.predictedDamage || turn.footworkRemaining < 2
             || monsters.some(m => m.hp > 0 && m.defense <= turn.subjugationRemaining)) return;
         for (const { x, y, cost } of this.getReachableTiles()) {
-            const threat = this.calculateThreatPreview(null, { x, y, cost });
+            const threat = this.calculateThreatPreview(null, { x, y, cost }, true);
             if (threat.predictedDamage > 0) continue;
             this.state.selectedTile = { x, y, cost, withdraw: true, threat };
             return;
@@ -1085,9 +1091,10 @@ export class TurnSystem {
         return approach || closer;
     }
 
-    calculateThreatPreview(overrideDefense = null, position = this.state.player) {
+    // 只有准备上屏的预演需要留住寻位路径。试配、重投和检视仍只计算落点与伤害。
+    calculateThreatPreview(overrideDefense = null, position = this.state.player, trace = false) {
         const { x: px, y: py } = position;
-        const simulated = this._computeSimulatedMonsterPositions(px, py);
+        const simulated = this._computeSimulatedMonsterPositions(px, py, trace);
 
         let totalAttack = 0;
         const attackers = [];
@@ -1104,7 +1111,8 @@ export class TurnSystem {
                     fromX: sim.fromX,
                     fromY: sim.fromY,
                     toX: sim.toX,
-                    toY: sim.toY
+                    toY: sim.toY,
+                    ...(trace ? { lastStep: sim.lastStep } : {})
                 });
             }
         }
@@ -1129,7 +1137,7 @@ export class TurnSystem {
     setLandingPreview(position) {
         const tile = position && this.allocationMoves.find(t => t.x === position.x && t.y === position.y);
         this.plannedLanding = tile
-            ? { x: tile.x, y: tile.y, cost: tile.cost, threat: this.calculateThreatPreview(null, tile) }
+            ? { x: tile.x, y: tile.y, cost: tile.cost, threat: this.calculateThreatPreview(null, tile, true) }
             : null;
         // 拔剑后只把与当前金框匹配的路线说明带到行动阶段。
         const plan = this.diceComparison;
@@ -1147,7 +1155,7 @@ export class TurnSystem {
             ? this.findReachableTiles(this.state.turn.footworkTotal)
             : [];
         if (this.plannedLanding) this.setLandingPreview(this.plannedLanding);
-        this.state.threatPreview = this.calculateThreatPreview();
+        this.state.threatPreview = this.calculateThreatPreview(null, this.state.player, true);
         return this.state.threatPreview;
     }
 }

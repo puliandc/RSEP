@@ -35,14 +35,13 @@ function teachDice(state) {
     if (round === 1) {
         if (index === -1) return null;
         const die = energyDice[index];
-        const [name, reason] = text.ASSIGN[index];
+        const { name, choose, place } = text.ASSIGN[index];
         const placing = ui.selectedDiceId === die.id || ui.draggingDiceId === die.id;
         // 金框从骰子移到槽位时，能放骰的槽始终是同一个。
         const practiceSlot = firstSlots[index];
         const next = placing
-            ? hint('slot:' + practiceSlot, `将 ${die.value} 点放入「${name}」`, reason)
-            : hint('drag:' + die.id, `点选 ${die.value} 点骰，再点「${name}」`,
-                index === 0 ? '蝎子还远，这回合把大骰留给护体' : reason);
+            ? hint('slot:' + practiceSlot, `将 ${die.value} 点放入「${name}」`, place)
+            : hint('drag:' + die.id, `点选 ${die.value} 点骰`, choose);
         return { ...next, practiceSlot };
     }
     if (index !== -1) {

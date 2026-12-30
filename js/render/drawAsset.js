@@ -1,3 +1,5 @@
+import { drawRawSword } from './SpritePixels.js';
+
 // 图片 onload 后也可能失去解码数据。只隔离出错的对象，允许同一路径的新图正常显示。
 const failed = new WeakSet();
 const watchers = new WeakMap();
@@ -20,7 +22,7 @@ export function drawAsset(ctx, image, ...rect) {
     if (!image || isFailedAsset(image)) return false;
     try {
         if (image.width !== 0 && image.height !== 0) {
-            ctx.drawImage(image, ...rect);
+            if (rect.length !== 4 || !drawRawSword(ctx, image, ...rect)) ctx.drawImage(image, ...rect);
             return true;
         }
     } catch {

@@ -45,7 +45,17 @@ it('本机显式调试才可运行，普通局和微信不受入口参数影响'
     expect(localPlaytest('127.0.0.1', new URLSearchParams())).toBe(false);
     for (const [web, wx] of [[false, false], [true, true]]) {
         expect(example('ending=1', web, wx).state.phase).toBe('title');
+        expect(example('practice=1', web, wx).state.phase).toBe('title');
     }
+});
+
+it('练习直达使用正式教学的第一手，不接触主卷进度', () => {
+    const { state, storage } = example('practice=1');
+    expect(state.practice).toBeTruthy();
+    expect(state.phase).toBe('energy');
+    expect(state.energyDice.map(die => die.value)).toEqual([6, 4, 1]);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
 });
 
 it.each(['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'])('%s 能直接试招', id => {

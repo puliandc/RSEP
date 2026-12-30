@@ -131,6 +131,10 @@ export const GameConfig = {
         // === State Colors ===
         ACTIVE: '#f7ca59',             // 亮金激活
         DISABLED: '#514b5c',           // 灰墨禁用
+        LOCKED_TEXT: '#aaaab2',        // 固定属性仍需可读
+        SHIELD: '#132c48',
+        SHIELD_RIM: '#a6d9ff',
+        SHIELD_TEXT: '#f1fbff',
         SELECTED: '#b06be3',           // 紫气选中
         HOVER: 'rgba(223,177,91,0.28)',
 
@@ -205,15 +209,25 @@ export const GameConfig = {
         },
         PRACTICE: {
             TITLE: '初入画境',
-            EXIT: '退出练习',
             AGAIN: '再练一次',
             VICTORY: '初战告捷',
             NOTICE: '三回合练习 · 固定骰面 · 随时可退',
-            STEPS: ['一  走位避伤', '二  出剑破防', '三  斩妖免伤'],
             ASSIGN: [
-                ['护体', '护体高过合击才免伤，相等仍损 1 点'],
-                ['降伏', '进射程后，对防 4 的蝎子每剑耗 4 点'],
-                ['轻功', '基础 1 加骰子 1，正好够直走一格']
+                {
+                    name: '护体',
+                    choose: '两只蝎子各攻 4 点，合击 4 + 4 = 8',
+                    place: '护体高过妖物合击才免伤，相等仍扣 1 点道行'
+                },
+                {
+                    name: '降伏',
+                    choose: '盾牌上的 4 是防御，每剑耗 4 点降伏',
+                    place: '降伏 1 + 4 够出一剑，还要靠近蝎子'
+                },
+                {
+                    name: '轻功',
+                    choose: '用轻功走位，躲开一只蝎子的攻击',
+                    place: '轻功 1 + 1 = 2，正好够直走一格'
+                }
             ]
         },
         // Modal Text

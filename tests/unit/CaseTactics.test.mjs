@@ -6,6 +6,7 @@ import { TurnSystem } from '../../js/TurnSystem.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 import { getCaseBoard } from '../../js/levels/CaseBoards.js';
 import { Renderer } from '../../js/render/Renderer.js';
+import { drawPracticeFocus } from '../../js/render/PracticeOverlay.js';
 import { getRiddle } from '../../js/levels/Riddles.js';
 import { drawActionStrip, drawSigilTip, drawThreatBar, drawTurnSummary } from '../../js/render/Tactics.js';
 import SlotComponent from '../../js/render/ui/SlotComponent.js';
@@ -112,14 +113,14 @@ describe('拔剑后的进攻提示', () => {
         });
         state.turnSystem.strikeCue = { monster, tile, tier: 2, hits: 1 };
         const draw = (...args) => Renderer.prototype.drawMonsterStatus.call({ ctx, state }, monster, 75, 180, ...args);
-        draw(0, false, false, true);
+        draw(0, true);
         expect(view.text()).toContain('走斩');
         expect(view.text()).not.toContain('留');
         state.selectedTile = null;
         state.evidence.taken = true;
         view.lines.length = 0;
-        draw(1, true, false, false);
-        expect(view.text()).toBe('1|斩');
+        draw(1, false);
+        expect(view.text()).toBe('斩');
     });
 });
 
@@ -209,7 +210,7 @@ describe('异闻战术提示', () => {
         }
     });
 
-    it('主卷、残局、练习不画印文，首战仍循原来的引导', () => {
+    it('主卷、残局、练习不画印文，练习说明只出现在教学浮窗', () => {
         const view = screen();
         drawSigilTip(view, layout);
         view.state.caseId = 1;
@@ -219,7 +220,11 @@ describe('异闻战术提示', () => {
         view.state.practice = {};
         drawSigilTip(view, layout);
         expect(view.lines).toHaveLength(0);
-        drawActionStrip(view, layout, { action: '先点骰子', reason: '再点护体' });
+        const note = { action: '先点骰子', reason: '再点护体' };
+        view.state.ui.layout = layout;
+        drawActionStrip(view, layout, note);
+        expect(view.lines).toHaveLength(0);
+        drawPracticeFocus(view, note);
         expect(view.text()).toBe('先点骰子|再点护体');
     });
 });

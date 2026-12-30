@@ -272,6 +272,11 @@
             .lore-quote { font-size: 14px; }
         }
 
+        /* 练习只展示游戏内的当前步骤，离开后恢复宽屏的规则和快捷键。 */
+        .app-sanctum[data-practice] .side-scroll {
+            display: none;
+        }
+
         @media (max-width: 1120px), (max-height: 610px) {
             .side-scroll {
                 display: none;

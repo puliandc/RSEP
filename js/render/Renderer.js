@@ -7,6 +7,7 @@ import { isWeChatGame } from '../Platform.js';
 import { actForLevel, GameConfig } from '../GameConfig.js';
 import { drawSchoolBook } from './SchoolBook.js';
 import { drawInspection, drawThreatLines } from './ThreatLines.js';
+import { drawBlockedSight, drawDefenseShield, drawMonsterLife } from './MonsterStatus.js';
 import { drawSkyFrame } from './SkyFrame.js';
 import { drawArchive, drawRevisitSeal } from './Archive.js';
 import { drawSigils, evidenceTip } from './CaseSigils.js';
@@ -132,7 +133,7 @@ export class Renderer {
             if (reachable) this.drawMoveCosts(reachable);
             if (this.state.riddle) drawRiddleMarks(this);
             this.drawPlayer();
-            this.drawMonsters();
+            this.drawMonsters(reachable);
             drawThreatLines(this, reachable);
             drawCourtLights(this.ctx, actForLevel(this.state.levelIndex), this.state.grid);
             this.ctx.restore();
@@ -366,7 +367,7 @@ export class Renderer {
 
     }
 
-    drawMonsters() {
+    drawMonsters(reachable) {
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
@@ -384,11 +385,8 @@ export class Renderer {
             const cy = Math.round(tileY + ts / 2);
 
             const isInspected = inspectionTarget(this.state) === m.id;
-            let inRangeAndLos = false;
             let losBlocked = false;
             let actualDmg = 0;
-            let isKill = false;
-            let isBlocked = false;
 
             if (!pending && !isGuide(this.state.riddle, m) && !spareOnRoute(this.state, m)
                 && (this.state.phase === 'energy' || this.state.phase === 'adventurer') && this.state.turnSystem) {
@@ -396,19 +394,21 @@ export class Renderer {
                 const p = shownStrike?.beforeMove ? this.state.player : plannedLanding || this.state.player;
                 const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
                 if (dist <= this.state.turn.range) {
-                    if (this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
-                        inRangeAndLos = true;
+                    const wall = this.state.turnSystem.firstBlockingWall(p.x, p.y, m.x, m.y);
+                    if (wall === null) {
                         actualDmg = availableHits(this.state, m, p);
-                        isBlocked = !actualDmg;
-                        isKill = actualDmg >= m.hp;
-                    } else {
+                    } else if (wall) {
                         losBlocked = true;
+                        if (isInspected && !this.state.player.isMoving) {
+                            drawBlockedSight(this.ctx, this.state, p, m, reachable, wall);
+                        }
                     }
                 }
             }
 
             // 可攻击锁定准星或选中边框
-            if (inRangeAndLos && !isBlocked) {
+            if (actualDmg > 0) {
+                const isKill = actualDmg >= m.hp;
                 const pulse = 0.55 + 0.35 * Math.sin(Date.now() / 160);
                 this.ctx.fillStyle = isKill
                     ? `rgba(229, 83, 68, ${pulse * 0.32})`
@@ -456,30 +456,18 @@ export class Renderer {
                 this.ctx.fillText(m.name ? m.name[0] : '妖', cx, cy);
             }
 
-            if (!pending) this.drawMonsterStatus(m, tileX, tileY, actualDmg, isKill, isBlocked, losBlocked);
+            if (!pending) this.drawMonsterStatus(m, tileX, tileY, actualDmg, losBlocked);
         });
     }
 
-    drawMonsterStatus(monster, x, y, damage, kill, blocked, occluded) {
+    drawMonsterStatus(monster, x, y, damage, occluded) {
         const ctx = this.ctx;
         const max = monster.maxHp || monster.hp;
         const hp = monster.hp;
         ctx.save();
-        // 血条一段就是一剑。数字和防御值分开摆放，避免盖住怪物的脸和手势目标。
-        ctx.fillStyle = '#100e19';
-        ctx.fillRect(x + 5, y + 81, 90, 15);
-        const unit = 86 / max;
-        for (let i = 0; i < max; i++) {
-            ctx.fillStyle = i < hp ? (hp === 1 ? '#ff8064' : '#74eeb3') : '#514453';
-            ctx.fillRect(x + 8 + Math.round(i * unit), y + 84, Math.round(unit) - 2, 9);
-        }
+        drawMonsterLife(ctx, x, y, hp, max);
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#171220';
-        ctx.fillRect(x + 5, y + 5, 28, 28);
-        ctx.fillStyle = hp === 1 ? '#ff9279' : '#fff5d6';
-        ctx.font = `bold 25px ${GameConfig.FONTS.NUM}`;
-        ctx.fillText(String(hp), x + 19, y + 20);
         const cue = this.state.turnSystem?.shownStrike;
         const marked = cue?.monster.id === monster.id;
         const approach = marked && this.state.phase === 'adventurer' && this.state.selectedTile;
@@ -494,14 +482,12 @@ export class Renderer {
             ctx.restore();
             return;
         }
-        if (marked && cue.stop && damage > cue.hits) {
-            damage = cue.hits;
-            kill = false;
-        }
+        if (marked && cue.stop && damage > cue.hits) damage = cue.hits;
         const ready = damage > 0;
-        const badge = marked && cue.beforeMove ? '先攻'
+        const assigning = this.state.phase === 'energy' && this.state.energyDice.some(die => !die.assignedTo);
+        const badge = assigning ? null : marked && cue.beforeMove ? '先攻'
             : approach ? (cue.tier === 2 ? '走斩' : '走攻')
-            : ready ? (kill && hp === 1 ? '斩' : `×${damage}`) : occluded ? '挡' : `防${monster.defense}`;
+            : ready ? (hp === 1 ? '斩' : `×${damage}`) : occluded ? '挡' : null;
         if (marked) {
             ctx.strokeStyle = '#291513';
             ctx.lineWidth = 9;
@@ -510,9 +496,14 @@ export class Renderer {
             ctx.lineWidth = 5;
             ctx.strokeRect(x + 4, y + 4, 92, 92);
         }
+        if (!badge) {
+            drawDefenseShield(ctx, x, y, monster.defense);
+            ctx.restore();
+            return;
+        }
         ctx.fillStyle = marked ? '#ffe589' : ready ? '#a82316' : '#15253a';
         ctx.fillRect(x + 50, y + 5, 45, 29);
-        ctx.fillStyle = marked ? '#491b17' : ready ? '#fff3bd' : blocked ? '#ffbf8a' : '#bce0ff';
+        ctx.fillStyle = marked ? '#491b17' : ready ? '#fff3bd' : '#bce0ff';
         ctx.font = `bold 22px ${GameConfig.FONTS.UI}`;
         ctx.fillText(badge, x + 72, y + 20, 41);
         ctx.restore();
@@ -923,10 +914,8 @@ export class Renderer {
         if (this.state.school?.finishedAt != null || this.state.practice?.finishedAt != null) {
             buttonText = this.state.phase === 'school_lost' ? '再试一回' : '斩妖成功';
             subText = '';
-        } else if (next?.target === 'preview') {
-            subText = this.state.turnSystem.plannedLanding ? '再点同格可取消' : '先选一个免伤格';
-        } else if (this.state.practice && !buttonEnabled && next?.target) {
-            subText = next.target.startsWith('tile:') ? '先点金框格' : '跟随金框练习';
+        } else if (this.state.practice) {
+            subText = '';
         }
         const { travelling, canTravel, onStairs, enteringStairs, player } = this.state;
         if (enteringStairs) {

@@ -1,4 +1,4 @@
-import { canStrikeInRange, inspectionTarget, visibleLanding } from '../Interaction.js';
+import { autoAssignVisible, canStrikeInRange, inspectionTarget, visibleLanding } from '../Interaction.js';
 import { GameConfig } from '../GameConfig.js';
 import { ClassData, getSwordReserveValue } from '../ClassSystem.js';
 import { availableHits } from '../StrikePreview.js';
@@ -110,7 +110,8 @@ export function drawThreatBar({ ctx, state }, rect) {
     } else if (unguarded) {
         left = `妖物合击 ${target.totalAttack}`;
         const bestGuard = state.player.baseDefense + Math.max(0, ...state.energyDice.map(die => die.value));
-        if (!target.totalAttack) right = '当前安全';
+        if (state.practice) right = `护体 ${target.defense}`;
+        else if (!target.totalAttack) right = '当前安全';
         // 地印的额外护体可能随配骰、移动和出剑改变，不把骰面上限误报成最终上限。
         else if (state.caseId || target.totalAttack < bestGuard) right = `护体 ≥ ${target.totalAttack + 1} 可免伤`;
         else right = `护体最高 ${bestGuard}，留意走位`;
@@ -500,7 +501,7 @@ function drawAuto(ctx, rect, comparison, hp) {
 
 export function drawActionStrip({ ctx, state }, layout, next) {
     const { skillButton: skill, autoAssignBtn: auto } = layout;
-    const showAuto = state.phase === 'energy' && (!state.practice || state.stats.turnsTaken > 1);
+    const showAuto = autoAssignVisible(state);
     const retry = state.school && (state.phase === 'energy' || state.phase === 'adventurer');
     const textX = state.practice ? skill.x : skill.x + skill.w + 12;
     const width = (showAuto || retry ? auto.x - 12 : auto.x + auto.w) - textX;
@@ -527,18 +528,20 @@ export function drawActionStrip({ ctx, state }, layout, next) {
         drawAction(ctx, auto, label, { primary: false, enabled: !correct, fontSize: 27 });
     } else if (showAuto) drawAuto(ctx, auto, state.turnSystem.diceComparison, state.player.hp);
     const inspecting = inspectionTarget(state);
-    const instruction = next && (state.school || state.practice || !state.turnSystem.diePreview);
+    // 练习的浮窗在战斗层之后单独绘制，长按检视时才还原战斗信息。
+    if (state.practice && !inspecting) return;
+    const instruction = next && (state.school || !state.turnSystem.diePreview);
     const lines = instruction && !inspecting ? [next.action, next.reason] : battleTip(state);
     const center = Math.round(textX + width / 2);
     drawPixelPlaque(ctx, textX, skill.y, width, skill.h, {
-        bg: '#191523', border: state.practice ? COLORS.PRIMARY : COLORS.UI_BORDER_SUB,
+        bg: '#191523', border: COLORS.UI_BORDER_SUB,
         innerBorder: null, cut: 5, borderWidth: 2, shadowOffset: 2, cornerStuds: false
     });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = COLORS.ACTIVE;
-    const titleSize = state.practice ? 33 : lines[0].length <= 10 ? 30 : 28;
-    const detailSize = state.practice ? 30 : lines[1].length <= 11 ? 28 : 26;
+    const titleSize = lines[0].length <= 10 ? 30 : 28;
+    const detailSize = lines[1].length <= 11 ? 28 : 26;
     ctx.font = `bold ${titleSize}px ${FONTS.UI}`;
     ctx.fillText(lines[0], center, skill.y + 26, width - 18);
     ctx.fillStyle = COLORS.TEXT;
@@ -574,6 +577,15 @@ export function drawTurnSummary({ ctx, state }, tray, instruction) {
     let hasTarget = false;
     const inspecting = inspectionTarget(state);
     const inspected = inspecting && monsters.find(m => m.id === inspecting && m.hp > 0);
+    if (state.practice && !inspected) {
+        // 浮窗已经给出当前动作。骰盘位置只保留本回合的实际余量。
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `bold 30px ${FONTS.UI}`;
+        ctx.fillStyle = COLORS.PRIMARY;
+        ctx.fillText(heading, x, Math.round(y + tray.h / 2), tray.w - 18);
+        return;
+    }
     if (!count && state.riddle) {
         [heading, body] = riddleClearTip(state);
     } else if (moving) body = state.riddle ? '妖物先移动，再结算合击' : '等待妖物行动结束，再掷下一轮骰子';

@@ -1,7 +1,8 @@
 import { isWeChatGame } from './Platform.js';
 import { ImageLoader } from './ImageLoader.js';
 import { CLASS_SPRITE_MAP, MONSTER_SPRITE_MAP, spriteManifest } from './AssetManifests.js';
-import { drawSprite, lostImage } from './render/drawAsset.js';
+import { drawSprite, lostImage, watchAsset } from './render/drawAsset.js';
+import { markRawFrame, prepareSpritePixels } from './render/SpritePixels.js';
 
 // Default per-frame timing (ms) tuned for turn-based tactical games (4-frame loops)
 const ANIMATION_SPEEDS = {
@@ -59,17 +60,9 @@ export class SpriteAnimationManager {
         return canvas;
     }
 
-    shouldRemoveWhiteBackground(src) {
-        if (!src || typeof src !== 'string') return false;
-        const lower = src.toLowerCase();
-        return lower.endsWith('.jpg') || lower.endsWith('.jpeg');
-    }
-
-    removeWhiteBackground(image, src) {
-        if (!this.shouldRemoveWhiteBackground(src)) {
-            return image;
-        }
-
+    prepareFrame(image, src) {
+        const sprite = src.startsWith('assets/sprites/') && src.endsWith('.png');
+        if (!sprite && !/\.jpe?g$/i.test(src)) return image;
         const width = image.width || image.naturalWidth || 0;
         const height = image.height || image.naturalHeight || 0;
         if (width <= 0 || height <= 0) {
@@ -96,7 +89,14 @@ export class SpriteAnimationManager {
             return image;
         }
 
-        const data = imageData.data;
+        if (sprite) prepareSpritePixels(imageData, src);
+        else this.removeWhiteBackground(imageData.data);
+        ctx.putImageData(imageData, 0, 0);
+        if (this.imageLoader.drawLoss) watchAsset(canvas, this.imageLoader.drawLoss);
+        return canvas;
+    }
+
+    removeWhiteBackground(data) {
         for (let i = 0; i < data.length; i += 4) {
             const r = data[i];
             const g = data[i + 1];
@@ -128,9 +128,6 @@ export class SpriteAnimationManager {
                 }
             }
         }
-
-        ctx.putImageData(imageData, 0, 0);
-        return canvas;
     }
 
     async loadSpriteManifest(manifest) {
@@ -323,11 +320,13 @@ export class SpriteAnimationManager {
     async loadFrameImage(src, needed) {
         const image = await this.imageLoader.loadImage(src, 0, needed);
         try {
-            return this.removeWhiteBackground(image, src);
+            const prepared = this.prepareFrame(image, src);
+            if (prepared !== image) return prepared;
         } catch {
-            // 部分基础库可以创建离屏画布，但不支持读写像素，保留原图。
-            return image;
+            // 部分基础库可以创建离屏画布，但不支持读写像素。
         }
+        markRawFrame(image, src);
+        return image;
     }
 
     getCurrentFrame(entityId, frameX, frameY) {

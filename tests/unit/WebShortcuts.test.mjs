@@ -63,6 +63,20 @@ it('不会用错刚变更的指令，也不会在浏览目录时按回车进入�
     expect(grid.textContent).toContain('回书页');
 });
 
+it('宽屏练习暂时收起两侧规则和重复的退出入口，退出后恢复', () => {
+    const state = view('title');
+    const stage = document.createElement('main');
+    stage.className = 'app-sanctum';
+    const grid = stage.appendChild(document.createElement('div'));
+    const refresh = mountShortcuts({ gameState: state }, grid);
+    state.practice = {};
+    refresh();
+    expect(stage.hasAttribute('data-practice')).toBe(true);
+    state.practice = null;
+    refresh();
+    expect(stage.hasAttribute('data-practice')).toBe(false);
+});
+
 it('练习首配的按键与金框一致，正上方的妖物用回车出剑', () => {
     const s = view('energy');
     s.practice = {};

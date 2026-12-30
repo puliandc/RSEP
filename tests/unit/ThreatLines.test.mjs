@@ -5,7 +5,7 @@ import { TurnSystem } from '../../js/TurnSystem.js';
 import { GameConfig } from '../../js/GameConfig.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 import { drawTurnSummary } from '../../js/render/Tactics.js';
-import { drawInspection, drawThreatLines } from '../../js/render/ThreatLines.js';
+import { drawBlockedBeam, drawInspection, drawThreatLines } from '../../js/render/ThreatLines.js';
 
 const { GRID_OFFSET_X: left, GRID_OFFSET_Y: top, TILE_SIZE: size } = GameConfig;
 const tile = (x, y) => [Math.floor((x - left) / size), Math.floor((y - top) / size)];
@@ -30,7 +30,9 @@ function battle() {
 
 // 记录绘图指令，不分配画布。每条线的投影范围和整数坐标都可直接检查。
 function recorder(state, nativeDash = true) {
-    const stamps = [];
+    const ghosts = [];
+    const arrows = [];
+    const routes = [];
     const labels = [];
     const beams = [];
     let path;
@@ -44,18 +46,28 @@ function recorder(state, nativeDash = true) {
         beginPath() { path = []; },
         moveTo(x, y) { path.push(coords(x, y)); },
         lineTo(x, y) { path.at(-1).push(...coords(x, y)); },
-        arc(x, y, radius) { path.push(coords(x, y, radius)); },
-        fill() {}, fillRect: coords,
+        fill() { arrows.push({ path, color: this.fillStyle }); },
+        fillRect: coords, strokeRect: coords,
+        drawImage(image, ...rect) {
+            const [x, y, w, h] = coords(...rect).slice(-4);
+            ghosts.push({ image, at: tile(x + w / 2, y + h / 2), alpha: this.globalAlpha, rect });
+        },
         fillText(text, x, y, width) { labels.push([text, ...coords(x, y, width)]); },
         stroke() {
-            if (path[0]?.length === 3) stamps.push({ at: tile(...path[0]), color: this.strokeStyle });
-            else if (this.lineWidth <= 6) beams.push({ path, color: this.strokeStyle, alpha: this.globalAlpha });
+            if (this.lineWidth > 6) return;
+            const group = this.strokeStyle === '#ffdc87' ? routes : beams;
+            group.push({ path, color: this.strokeStyle, alpha: this.globalAlpha });
         }
     };
-    return { ctx, state, stamps, labels, beams };
+    const first = { width: 100, height: 100 };
+    state.spriteAnimationManager = {
+        spriteCache: new Map([['giant-scorpion', new Map([['idle', [first, { width: 100, height: 100 }]]])]]),
+        getCurrentFrame() { throw new Error('虚影不能读实体的当前帧'); }
+    };
+    return { ctx, state, first, ghosts, arrows, routes, labels, beams };
 }
 
-it('首层两只蝎子的印只落在原位和下次攻击位，未检视时不加字且不重新寻路', () => {
+it('首层两只蝎子沿真实路径转弯，静止虚影与攻击标记一一对应，渲染不重复寻路', () => {
     const state = battle();
     const rules = state.turnSystem;
     for (const method of ['getReachableTiles', 'findReachableTiles', 'calculateThreatPreview', '_computeSimulatedMonsterPositions']) {
@@ -63,14 +75,23 @@ it('首层两只蝎子的印只落在原位和下次攻击位，未检视时不�
     }
     const view = recorder(state);
     drawThreatLines(view);
-    expect(view.stamps.map(s => s.at)).toEqual([[4, 0], [3, 2], [5, 2], [3, 3]]);
-    expect(view.labels).toEqual([]);
+    expect(view.ghosts.map(s => s.at)).toEqual([[3, 2], [3, 3]]);
+    expect(view.ghosts.every(s => s.image === view.first && s.alpha > 0 && s.alpha < 1)).toBe(true);
+    expect(view.routes.map(r => tile(...r.path[0].slice(2)))).toEqual([[4, 1], [4, 2]]);
+    expect(view.arrows.map(a => a.color)).toEqual(['#ffdc87', '#ff8265', '#ffdc87', '#ff8265']);
+    for (const arrow of [view.arrows[0], view.arrows[2]]) {
+        const [x, y, u, v, w, z] = arrow.path[0];
+        expect(Math.hypot(x - (u + w) / 2, y - (v + z) / 2)).toBeGreaterThanOrEqual(23);
+    }
+    expect(view.labels.map(([text]) => text)).toEqual(['攻4', '攻4']);
+    const [[, x1, y1], [, x2, y2]] = view.labels;
+    expect(Math.abs(x1 - x2) >= 52 || Math.abs(y1 - y2) >= 34).toBe(true);
     expect(view.beams).toHaveLength(2);
     expect(view.beams.map(b => tile(...b.path[0]))).toEqual([[3, 2], [3, 3]]);
     expect(view.beams.every(b => b.color === '#ff8265')).toBe(true);
     Object.assign(state.ui, { inspectedMonsterId: 'm1', inspectionUntil: Date.now() + 2600 });
     drawThreatLines(view);
-    expect(view.labels.map(([text]) => text)).toEqual(['攻4']);
+    expect(view.labels.slice(2)).toEqual(view.labels.slice(0, 2));
     expect(view.beams[2].alpha).toBeGreaterThan(view.beams[3].alpha);
     expect(view.ctx.restore).toHaveBeenCalledTimes(2);
 });
@@ -86,8 +107,8 @@ it.each(['energy', 'adventurer'])('%s 使用金框位置的免伤结果，不画
     Object.assign(state.ui, { inspectedMonsterId: 'm1', inspectionUntil: Date.now() + 2600 });
     const view = recorder(state);
     drawThreatLines(view);
-    expect(view.stamps.map(s => s.at)).toEqual([[5, 2], [3, 3]]);
-    expect(view.labels).toEqual([]);
+    expect(view.ghosts.map(s => s.at)).toEqual([[3, 3]]);
+    expect(view.labels.map(([text]) => text)).toEqual(['攻4']);
     expect(view.beams).toHaveLength(1);
     expect(view.beams[0].color).toBe('#9fcdff');
     expect(view.beams[0].path.every(([x, , u]) => Math.min(x, u) >= left + size)).toBe(true);
@@ -118,13 +139,62 @@ it('没有虚线接口仍可读，遇到石壁或轻功标价时断开，致命�
     }
 });
 
-it('原地出招只作一处标记，角色移动、非战斗阶段、结束教学或无攻击时不留旧虚线', () => {
+it('尚未放骰时攻击线也用红色，缺图使用半透明字牌，补齐首帧后原预演即可显示虚影', () => {
+    const state = battle();
+    state.energyDice.forEach(d => { d.assignedTo = null; });
+    const view = recorder(state);
+    const frames = state.spriteAnimationManager.spriteCache.get('giant-scorpion').get('idle');
+    frames.length = 0;
+    drawThreatLines(view);
+    expect(view.beams.map(b => b.color)).toEqual(['#ff9378', '#ff9378']);
+    expect(view.labels.map(([text]) => text)).toEqual(['巨', '攻4', '巨', '攻4']);
+    frames.push(view.first);
+    drawThreatLines(view);
+    expect(view.ghosts.map(s => s.at)).toEqual([[3, 2], [3, 3]]);
+});
+
+it('异闻妖物预演从图集取同一静帧，棋格上的轻功消耗保留可见', () => {
+    const state = battle();
+    state.monsters[0].type = 'lantern';
+    const view = recorder(state);
+    const atlas = { width: 512, height: 512 };
+    view.imageLoader = { getSingleImage: () => atlas };
+    const moves = [{ x: 3, y: 2, cost: 3 }];
+    drawThreatLines(view, moves);
+    const [ghost] = view.ghosts;
+    expect(ghost.image).toBe(atlas);
+    expect(ghost.rect.slice(0, 4)).toEqual([0, 0, 256, 256]);
+    const [, y, , h] = ghost.rect.slice(-4);
+    expect(y + h).toBeLessThan(top + 2 * size + 64);
+});
+
+it.each([2, 4])('玩家与怪物相距 %i 格时，试射断在「遮挡」两侧，不加攻击数值或妖物虚影', distance => {
+    const state = battle();
+    const view = recorder(state);
+    const target = state.monsters[1];
+    Object.assign(target, { x: distance, y: 5 });
+    const wall = { x: distance / 2, y: 5 };
+    state.walls = [wall];
+    drawBlockedBeam(view.ctx, state, state.player, target, [], wall);
+    const [before, after] = view.beams[0].path;
+    const mid = left + (wall.x + 0.5) * size;
+    expect(before[2]).toBeLessThan(mid - 32);
+    expect(after[0]).toBeGreaterThan(mid + 32);
+    expect(before[2] - before[0]).toBeGreaterThanOrEqual(10);
+    expect(after[2] - after[0]).toBeGreaterThanOrEqual(10);
+    expect(view.labels).toEqual([]);
+    expect(view.ghosts).toEqual([]);
+});
+
+it('原地出招不加虚影，角色移动、非战斗阶段、结束教学或无攻击时不留旧虚线', () => {
     const state = battle();
     const attack = state.threatPreview.attackers[0];
     state.threatPreview.attackers = [{ ...attack, toX: attack.fromX, toY: attack.fromY }];
     const view = recorder(state);
     drawThreatLines(view);
-    expect(view.stamps).toHaveLength(1);
+    expect(view.ghosts).toHaveLength(0);
+    expect(view.routes).toHaveLength(0);
+    expect(view.labels.map(([text]) => text)).toEqual(['攻4']);
     state.phase = 'monster_move';
     drawThreatLines(view);
     state.phase = 'adventurer';
@@ -175,7 +245,7 @@ it('检视结束时原地选框与相连的强调线一起消失，再评估重�
     drawInspection(view, state.turnSystem.allocationMoves);
     expect(view.ctx.save).not.toHaveBeenCalled();
     drawThreatLines(view);
-    expect(view.labels).toEqual([]);
+    expect(view.labels.map(([text]) => text)).toEqual(['攻4', '攻4']);
     expect(view.beams.map(b => b.alpha)).toEqual([1, 1]);
     expect(state.ui.inspectedMonsterId).toBe('m1');
 });

@@ -254,7 +254,7 @@ it('386 选留白狐后错配，保留真实合击，不催斩白狐，关掉指
     const lines = [];
     const ctx = new Proxy({ fillText: text => lines.push(text) }, { get: (o, k) => o[k] ?? (() => {}) });
     const inspect = () => {
-        Renderer.prototype.drawMonsterStatus.call({ state, ctx }, fox, 75, 180, 1, true, false, false);
+        Renderer.prototype.drawMonsterStatus.call({ state, ctx }, fox, 75, 180, 1, false);
         drawTurnSummary({ state, ctx }, { x: 32, y: 900, w: 686, h: 110 }, riddleCue(state));
         return lines.splice(0);
     };

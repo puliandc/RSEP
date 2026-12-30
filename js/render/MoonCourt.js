@@ -6,14 +6,14 @@ const { GRID_OFFSET_X: left, GRID_OFFSET_Y: top, TILE_SIZE: tile } = GameConfig;
 const spirits = ['lantern', 'paper', 'fox', 'guardian'];
 
 // 同一张原画图集供新妖在棋盘与图鉴中使用。加载失败则由调用方保留字牌。
-export function drawSpirit({ ctx, imageLoader }, type, cx, cy, size = 83) {
+export function drawSpirit({ ctx, imageLoader }, type, cx, cy, size = 83, still = false) {
     const index = spirits.indexOf(type);
     if (index < 0) return false;
     const atlas = imageLoader?.getSingleImage('spirits');
     if (!atlas) return false;
     const w = Math.floor(atlas.width / 2);
     const h = Math.floor(atlas.height / 2);
-    const bob = index < 2 ? Math.round(2 * Math.sin(Date.now() / 340 + cx)) : 0;
+    const bob = !still && index < 2 ? Math.round(2 * Math.sin(Date.now() / 340 + cx)) : 0;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     const drawn = drawAsset(ctx, atlas, (index % 2) * w, Math.floor(index / 2) * h, w, h,

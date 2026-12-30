@@ -1,4 +1,5 @@
 import { GameConfig } from '../GameConfig.js';
+import { autoAssignVisible, inspectionTarget } from '../Interaction.js';
 import { ClassData } from '../ClassSystem.js';
 import { otherSchool } from '../SchoolBook.js';
 import { schoolTakeaway } from './SchoolGuide.js';
@@ -41,26 +42,26 @@ function frameCorners(ctx, rect, pad) {
 
 export function drawPracticeFocus(renderer, next) {
     const { ctx, state } = renderer;
-    const { layout } = state.ui;
-    drawAction(ctx, layout.exitPractice, TEXT.PRACTICE.EXIT, { primary: false, fontSize: 27 });
+    if (!next || inspectionTarget(state)) return;
+    // 只在棋盘与骰盘之间叠放一张教学浮窗。后两轮留出右侧试配按钮。
+    const { skillButton: slot, autoAssignBtn: auto } = state.ui.layout;
+    const width = (autoAssignVisible(state) ? auto.x - 12 : auto.x + auto.w) - slot.x;
+    const center = Math.round(slot.x + width / 2);
     ctx.save();
+    drawPixelPlaque(ctx, slot.x, slot.y, width, slot.h, {
+        bg: COLORS.BACKGROUND_OVERLAY, border: COLORS.PRIMARY,
+        shadowOffset: 6, cut: 8, cornerStuds: false
+    });
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    const round = state.stats.turnsTaken;
-    ctx.font = `bold 25px ${FONTS.UI}`;
-    TEXT.PRACTICE.STEPS.forEach((label, index) => {
-        const x = 375 + (index - 1) * 218;
-        const active = index + 1 === round;
-        ctx.fillStyle = active ? COLORS.ACTIVE : index < round ? '#81eacb' : COLORS.PARCHMENT_DARK;
-        ctx.fillText(label, x, 1290);
-        if (active) ctx.fillRect(x - 66, 1311, 132, 3);
-        if (index < 2) {
-            ctx.fillStyle = COLORS.UI_BORDER_SUB;
-            ctx.fillRect(x + 89, 1288, 40, 3);
-        }
-    });
-    drawGuideFocus(renderer, next);
+    ctx.fillStyle = COLORS.ACTIVE;
+    ctx.font = `bold 33px ${FONTS.UI}`;
+    ctx.fillText(next.action, center, slot.y + 26, width - 28);
+    ctx.fillStyle = COLORS.TEXT;
+    ctx.font = `29px ${FONTS.UI}`;
+    ctx.fillText(next.reason, center, slot.y + 61, width - 28);
     ctx.restore();
+    drawGuideFocus(renderer, next);
 }
 
 // 练习与解题使用同一种金框，不覆盖拖动中的骰子。

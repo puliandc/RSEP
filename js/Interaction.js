@@ -17,6 +17,12 @@ export function inspectionTarget(state) {
     return phase === 'energy' || phase === 'adventurer' ? ui.inspectedMonsterId : null;
 }
 
+// 练习首回合隐藏试配，教学浮窗可占满整行。后两轮同时让出绘制区和点击区。
+export function autoAssignVisible(state) {
+    return state.phase === 'energy' && !state.school && !state.riddle
+        && (!state.practice || state.stats.turnsTaken > 1);
+}
+
 // 试招金框出现后隐去旧落点，连线和预伤也切回原地。关掉指引仍能看到自己的选择。
 export function visibleLanding(state) {
     if (state.phase === 'adventurer' && state.school?.pairId && state.school.guide) return null;
@@ -196,10 +202,8 @@ export function targetAt(state, x, y) {
     }
     if (button(layout.topButtons.mute)) return 'mute';
     if (button(layout.topButtons.help)) return 'help';
-    if (state.school && button(layout.topButtons.menu)) return 'exitTrial';
+    if (button(layout.topButtons.menu)) return state.school ? 'exitTrial' : state.practice ? 'exitPractice' : 'leave';
     if (state.school && button(layout.exitPractice)) return 'schoolGuide';
-    if (state.practice && (button(layout.topButtons.menu) || button(layout.exitPractice))) return 'exitPractice';
-    if (button(layout.topButtons.menu)) return 'leave';
     if (ui.chapterBannerUntil && ui.chapterBannerBounds?.until === ui.chapterBannerUntil
         && hit(ui.chapterBannerBounds)) return 'foldChapter';
     if (state.enteringStairs) return null;
@@ -226,7 +230,7 @@ export function targetAt(state, x, y) {
         }
     } else if (button(layout.primaryButton)) return phase === 'energy' ? 'begin' : 'end';
     if (phase === 'energy') {
-        if (button(layout.autoAssignBtn) && (!state.practice || state.stats.turnsTaken > 1)) return 'auto';
+        if (button(layout.autoAssignBtn) && autoAssignVisible(state)) return 'auto';
         if (state.canRetryBarrier && hit(layout.rerollBtn)) return 'retryBarrier';
         if (state.canReroll && hit(layout.rerollBtn)) return 'reroll';
         for (const die of state.energyDice) {

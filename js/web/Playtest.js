@@ -92,6 +92,7 @@ function questionScene(game, id, target) {
 export function openPlaytest(game, query) {
     const state = game.gameState;
     if (!state.debug || game.isWeChatGame || state.phase !== 'title') return;
+    if (query.get('practice') === '1') return game.startPractice();
     const page = Number(query.get('album'));
     const readings = Number(query.get('readings'));
     const riddle = Number(query.get('riddle'));

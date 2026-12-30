@@ -17,7 +17,7 @@ function scene(showShortcuts = false) {
         class: 'swordMaster', baseSpeed: 1, baseAttack: 1, baseDefense: 1, baseRange: 2
     });
     state.walls = level.walls;
-    state.monsters = level.monsters.map(m => ({ ...m }));
+    state.monsters = level.monsters.map(m => ({ ...m, maxHp: m.hp }));
     state.practice = newPractice(state);
     const rules = state.turnSystem = new TurnSystem(state);
     rules.startTurn();
@@ -43,8 +43,28 @@ function scene(showShortcuts = false) {
         drawHelpModal(view, helpModal);
         return text.map(t => t.value).join('\n');
     }
-    return { state, rules, readSlots, help };
+    return { state, rules, readSlots, help, text };
 }
+
+it('教学只占棋盘下的一张浮窗，长按看妖物时暂时让位，保留右上退出', () => {
+    const { state, readSlots, text } = scene();
+    const { skillButton, threatBar } = state.ui.layout;
+    const row = rect => text.filter(t => t.y >= rect.y && t.y < rect.y + rect.h).map(t => t.value);
+    readSlots();
+    expect(row(threatBar)).toEqual(['妖物合击 8', '护体 1']);
+    const opening = row(skillButton);
+    expect(opening).toEqual(['点选 6 点骰', expect.stringContaining('合击 4 + 4 = 8')]);
+    const labels = text.map(t => t.value);
+    expect(labels).toContain('退出');
+    expect(labels.join('|')).not.toMatch(/退出练习|走位避伤|出剑破防|斩妖免伤|留意走位/);
+    state.ui.inspectedMonsterId = 'm1';
+    state.ui.inspectionUntil = Date.now() + 2600;
+    readSlots();
+    expect(row(skillButton)).toEqual([expect.stringContaining('巨型蝎子'), expect.stringContaining('攻4 防4')]);
+    state.ui.inspectionUntil = 0;
+    readSlots();
+    expect(row(skillButton)).toEqual(opening);
+});
 
 it.each([false, true])('首轮只有当前目标槽提示放骰，保留试算和真实可用的捷径，键盘 %s', shortcuts => {
     const { state, rules, readSlots } = scene(shortcuts);

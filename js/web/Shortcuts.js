@@ -129,11 +129,13 @@ export function shortcutRows(state) {
 
 export function mountShortcuts(game, grid) {
     let shown = [];
+    const stage = grid.closest('.app-sanctum');
     // 让聚焦在网页按钮上的 Enter 和空格只触发该按钮，Tab 仍能在按钮间跳转。
     grid.addEventListener('keydown', event => {
         if (['Enter', ' ', 'Tab'].includes(event.key)) event.stopPropagation();
     });
     return function refresh() {
+        stage?.toggleAttribute('data-practice', !!game.gameState.practice);
         const rows = shortcutRows(game.gameState);
         if (rows.length === shown.length && rows.every(([k, label], i) => k === shown[i][0] && label === shown[i][1])) return;
         shown = rows;

@@ -280,23 +280,35 @@ describe('三回合练习与正式进度隔离', () => {
         expect(state.monsters[0].hp).toBe(1);
         expect(state.monsters[1].hp).toBeGreaterThan(0);
         expect(practiceHint(state).target).toBe('end');
-        tap(state.ui.layout.exitPractice);
+        tap(state.ui.layout.topButtons.menu);
         expect(state.phase).toBe('title');
         expectProgressUntouched();
     });
-    it('开局讲清大骰给护体的理由', () => {
+    it('首轮先说明合击来源，选骰后再解释免伤门槛，下一颗骰子才讲破防', () => {
         const { game, state, tick } = setup();
         game.startPractice();
         tick(600);
-        expect(practiceHint(state).reason).toMatch(/蝎子.*大骰.*护体/);
+        expect(practiceHint(state)).toMatchObject({
+            action: '点选 6 点骰', reason: expect.stringMatching(/两只蝎子.*合击 4 \+ 4 = 8/)
+        });
+        expect(state.threatPreview.totalAttack).toBe(8);
         expect(practiceAllows(state, 'auto')).toBe(false);
+        state.ui.selectedDiceId = 'd1';
+        expect(practiceHint(state)).toMatchObject({
+            action: '将 6 点放入「护体」', reason: '护体高过妖物合击才免伤，相等仍扣 1 点道行'
+        });
+        state.ui.selectedDiceId = null;
+        expect(game.turnSystem.assignDieToSlot('d1', 'goldenBell')).toBe(true);
+        expect(practiceHint(state)).toMatchObject({
+            action: '点选 4 点骰', reason: expect.stringMatching(/盾牌.*4.*每剑耗 4 点降伏/)
+        });
     });
 
     it('配齐才同时标出两格。预演可以取消或改选，只有免伤格能拔剑', () => {
         const session = setup(savedFloor());
         const { state, tap, expectProgressUntouched } = session;
         prepareFirstMove(session);
-        const { primaryButton, exitPractice } = state.ui.layout;
+        const { primaryButton, topButtons } = state.ui.layout;
         const { turnSystem } = state;
         const above = tile(0, 4);
         const right = tile(1, 5);
@@ -331,7 +343,7 @@ describe('三回合练习与正式进度隔离', () => {
         expect(practiceAllows(state, 'begin')).toBe(false);
         expect(state.player).toMatchObject({ x: 0, y: 5, hp: 6, isMoving: false });
         expect(state.stats.turnsTaken).toBe(1);
-        tap(exitPractice);
+        tap(topButtons.menu);
         expect(state.phase).toBe('title');
         expect(turnSystem.plannedLanding).toBeNull();
         expect(localStorage.getItem('rsep_practice_v1')).toBeUndefined();
@@ -461,7 +473,7 @@ describe('三回合练习与正式进度隔离', () => {
         expect(state.stats).toMatchObject({ turnsTaken: 1, monstersSlain: 0 });
         expect(state.player).toMatchObject({ hp: 6, x: 0, y: 5 });
         expect(state.monsters[0].hp).toBe(2);
-        tap(state.ui.layout.exitPractice);
+        tap(state.ui.layout.topButtons.menu);
         expect(state.phase).toBe('title');
         expectProgressUntouched();
     });
@@ -471,6 +483,8 @@ describe('三回合练习与正式进度隔离', () => {
         game.startPractice();
         tick(600);
         const { dice, slots, autoAssignBtn, skillButton, rerollBtn, topButtons, helpModal } = state.ui.layout;
+        const { x, y, w, h } = state.ui.layout.exitPractice;
+        expect(game.getTouchTarget(Math.round(x + w / 2), Math.round(y + h / 2))).toBeNull();
         tap(autoAssignBtn);
         tap(skillButton);
         tap(rerollBtn);
@@ -523,7 +537,7 @@ describe('三回合练习与正式进度隔离', () => {
             tap(state.ui.layout.primaryButton);
             expect(state.phase).toBe('monster_move');
         }
-        tap(state.ui.layout.exitPractice);
+        tap(state.ui.layout.topButtons.menu);
         tick(1500);
         expect(state.phase).toBe('title');
         expect(state.animationManager.animations).toEqual([]);
