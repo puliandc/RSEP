@@ -1,929 +1,304 @@
-/**
- * ScreenOverlays.js
- * 《画中诡事录》全屏界面与弹窗卷轴绘制模块：
- * - 卷首封面页 (Title Screen)
- * - 择派入画页 (Class Selection Screen)
- * - 画境古祠休整与参悟升级 (Between Levels Modal)
- * - 破画而出大捷 / 魂困画中败北结算页 (Victory & Game Over Modals)
- * - 破阵法则与百鬼图鉴弹窗 (Help & Bestiary Modal)
- * - 章节展卷横幅 (Chapter Unfurl Banner)
- */
-
-import { GameConfig } from '../GameConfig.js';
-import { ClassData } from '../ClassSystem.js';
-import { LevelData } from '../levels/LevelData.js';
+// 卷首、确认、秘典和入层横幅。战斗、选派和结算各自维护画面。
+import { CaseStories } from '../levels/CaseStories.js';
+import { needsVictoryCheck } from '../HomeProgress.js';
+import { actForLevel, GameConfig } from '../GameConfig.js';
+import { battleVista, drawVista, roomForVista } from './SkyFrame.js';
+import { resumeAction, resumeDetail } from './Resume.js';
+export { drawBetweenLevelsModal, drawEndGameModal } from './Results.js';
+import { drawSpirit } from './MoonCourt.js';
+import { CaseMonsters } from '../monsters/CaseMonsters.js';
 import { MonsterData } from '../monsters/MonsterData.js';
-import ButtonComponent from './ui/ButtonComponent.js';
-import { drawPixelPlaque, drawCinnabarSeal } from './utils.js';
+import { drawFeedbackPage, drawRewardReview } from './FeedbackPage.js';
+import { drawAction } from './ui/ButtonComponent.js';
+import { drawChapterEntry } from './ChapterAlbum.js';
+import { drawInkCover, drawRecord } from './InkCover.js';
+import { drawCinnabarSeal, drawPixelPlaque } from './utils.js';
+import { drawFrames } from './drawAsset.js';
 
-const CLASS_ORDER = ['swordMaster', 'xingtianWarrior', 'maoshanDaoist', 'geomancer'];
-const MONSTER_SPRITE_MAP = {
-    giantScorpion: 'giant-scorpion',
-    flyingHead: 'flying-head',
-    mandrill: 'mandrill',
-    dragon: 'dragon'
-};
+import { MONSTER_SPRITE_MAP } from '../AssetManifests.js';
 
-const NO_LINE_START_PUNCT = new Set(['，', '。', '、', '！', '？', '；', '：', '）', '》', '】', '」', '』']);
-
-export function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight) {
-    if (!text) return y;
-    const chars = Array.from(text);
-    let line = '';
-    let curY = Math.round(y);
-
-    for (let i = 0; i < chars.length; i++) {
-        const ch = chars[i];
-        const testLine = line + ch;
-        if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
-            if (NO_LINE_START_PUNCT.has(ch)) {
-                line += ch;
-                ctx.fillText(line, Math.round(x), curY);
-                line = '';
-                curY += lineHeight;
-            } else {
-                ctx.fillText(line, Math.round(x), curY);
-                line = ch;
-                curY += lineHeight;
-            }
-        } else {
-            line = testLine;
+function dialogText(state) {
+    const floor = state.checkpoint?.levelIndex;
+    switch (state.ui.dialog.kind) {
+        case 'retryRecord':
+            return ['本机战绩已变更', '其他页面已更新战绩。', '重读后会放弃本页尚未保存的战绩。', '保留本页', '重读战绩'];
+        case 'retryBook':
+        case 'retryFloor': {
+            const subject = state.ui.dialog.kind === 'retryBook' ? '案册' : '主卷';
+            return ['重读' + subject, '成功后将用本机存档替换临时进度。', '若读取失败，仍可继续本次试玩。', '保留试玩', '重读' + subject];
         }
+        case 'leave':
+            if (state.revisit) return ['暂别取证', '这次走法不会保留，随时可重访。', '不影响本案进度和结案战绩。', '继续取证', '回旁证'];
+            if (state.riddle) return ['暂别残局', '未完成的走法不会保留。', '题目和骰面固定，可以随时从头再试。', '继续破局',
+                state.archive?.study?.tale ? '回故人篇' : state.archive?.study ? '回对照局' : state.archive?.picks ? '回七局' : '回残局册'];
+            return ['暂别画境', `下次从第 ${floor} 层开头重新挑战。`,
+                state.checkpoint?.rewardTurn ? '将放弃已领回合，已用广告次数不返还。'
+                    : state.debug ? '调试局仅在本页保留，不写入本机。'
+                    : state.checkpointSaved ? '保留入层时的道行和强化，本层战斗将重置。' : '本机未能保存，关闭游戏可能丢失进度。',
+                '继续战斗', state.caseId ? '回案册' : '返回封面'];
+        case 'retryBarrier':
+            return ['免费重试本层', `重新进入第${floor}层，道行回到${state.checkpoint.hp}点。`,
+                state.checkpoint.rewardTurn ? '将放弃已领回合，已用广告次数不返还。' : '保留入层强化，本层战斗从头开始。',
+                '继续战斗', '重试本层'];
+        case 'restartRiddle':
+            return ['从头破局', `已经走到第 ${state.stats.turnsTaken} 回合。`,
+                '重新开始会清空本题走法，骰面保持不变。', '继续破局', '从头再来'];
+        case 'recover': {
+            const { upgraded, hp } = state.checkpoint;
+            const attr = GameConfig.TEXT.ATTRIBUTES[upgraded];
+            const value = state.checkpoint[upgraded];
+            return ['改选灵葫回春', `撤回上次古祠强化，${attr} ${value} → ${value - 1}。`,
+                `入层道行 ${hp} → ${state.player.maxHp}。本层重新开始，不能撤销。`, '保留强化', '回春重试'];
+        }
+        case 'missLamp':
+            return ['还差一步守灯', '这是末回合，没站上灯就收剑会判负。', '轻功还够。点灯格走过去，再核对预伤。', '继续行动', '仍然收剑'];
+        case 'lethal': {
+            const { totalAttack, defense, predictedDamage } = state.threatPreview;
+            return ['原地收剑会倒下', `合击 ${totalAttack} ÷ 护体 ${defense}，将损 ${predictedDamage} 点道行。`,
+                state.selectedTile ? '尚未走到金框位置，预演不会自动移动。'
+                    : `当前只剩 ${state.player.hp} 点道行。可返回查看战局。`,
+                '继续行动', '仍然收剑'];
+        }
+        case 'blood':
+            return ['燃血重投', `道行 ${state.player.hp} → ${state.player.hp - 1}，重新掷出全部三颗骰子。`,
+                '清空当前配骰。本层只能燃血一次。', '保留配骰', '燃血重投'];
+        case 'replace':
+            if (state.caseId) return ['重开本案', `将覆盖本案第 ${floor} 层的存档。`, '保留已读故事、战绩和其他案卷。', '保留存档', '重开本案'];
+            return ['另开新局', `将覆盖第 ${floor} 层的存档。`, '新选的门派将从第一层开始。', '取消', '确认新局'];
+        case 'revive':
+        case 'reroll': {
+            const { title, line1, line2, detail } = state.ui.dialog.advice;
+            if (state.ui.dialog.advice.hopeless) {
+                const back = state.ui.dialog.kind === 'revive' ? '返回战败页' : '返回战斗';
+                return [title, line2, detail, back];
+            }
+            return [title, line1, line2, '取消', '观看广告', detail];
+        }
+        default:
+            if (state.ui.dialog.storage) {
+                const book = state.caseId ? '案册' : '主卷';
+                const home = state.caseId ? '案册' : '封面';
+                return ['暂缓观看', state.storageProtected ? book + '存档已变更，未消耗机会。' : '暂时无法核对存档，未消耗机会。',
+                    state.storageProtected ? '可继续本局，或回' + home + '重读本机进度。' : '本次未播放，稍后可重新尝试。', '知道了'];
+            }
+            return ['广告暂不可用', '本次未消耗机会。', '可继续游玩，稍后再试。', '知道了'];
     }
-    if (line) {
-        ctx.fillText(line, Math.round(x), curY);
-        curY += lineHeight;
+}
+
+export function drawDialog(renderer, layout) {
+    const { ctx, state } = renderer;
+    const { panel } = layout;
+    const center = Math.round(panel.x + panel.w / 2);
+    const [title, line1, line2, cancel, confirm, detail] = dialogText(state);
+    ctx.save();
+    ctx.globalAlpha = 0.84;
+    ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
+    ctx.fillRect(0, 0, GameConfig.DESIGN_WIDTH, GameConfig.DESIGN_HEIGHT);
+    ctx.globalAlpha = 1;
+    drawPixelPlaque(ctx, panel.x, panel.y, panel.w, panel.h, { cut: 10, shadowOffset: 8 });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 42px ${GameConfig.FONTS.TITLE}`;
+    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+    ctx.fillText(title, center, panel.y + 67);
+    ctx.font = `28px ${GameConfig.FONTS.UI}`;
+    ctx.fillStyle = GameConfig.COLORS.TEXT;
+    ctx.fillText(line1, center, panel.y + (detail ? 124 : 150), panel.w - 44);
+    ctx.font = `26px ${GameConfig.FONTS.UI}`;
+    ctx.fillStyle = GameConfig.COLORS.PARCHMENT_DARK;
+    ctx.fillText(line2, center, panel.y + (detail ? 171 : 201), panel.w - 44);
+    if (detail) {
+        ctx.fillStyle = state.ui.dialog.advice.highlight ? '#87edcd' : GameConfig.COLORS.TEXT;
+        ctx.fillText(detail, center, panel.y + 216, panel.w - 44);
     }
-    return curY;
+    if (state.ui.dialog.pending) {
+        const action = state.ui.dialog.waitAction?.();
+        ctx.fillStyle = GameConfig.COLORS.TEXT;
+        if (action) {
+            const loading = action === 'cancelLoading';
+            drawAction(ctx, layout.cancel, loading ? '取消加载' : '放弃等待', {
+                primary: false, subLabel: loading ? '保留本次机会' : '不领奖，机会保留', subFontSize: 24
+            });
+            const { x, y, w, h } = layout.confirm;
+            ctx.fillText(loading ? '广告加载中…' : '正在等待广告结果…', Math.round(x + w / 2), Math.round(y + h / 2), w);
+        } else {
+            ctx.fillText('正在等待广告结果…', center, panel.y + 305);
+        }
+    } else if (confirm) {
+        const watch = state.ui.dialog.advice;
+        const suggest = !!watch?.highlight;
+        drawAction(ctx, layout.cancel, cancel, { primary: !suggest });
+        drawAction(ctx, layout.confirm, watch && state.debug ? '模拟看完' : confirm, { primary: suggest });
+    } else {
+        drawAction(ctx, layout.dismiss, cancel);
+    }
+    ctx.restore();
 }
 
 /**
  * 1. 卷首封面页 (Title Screen)
  */
 export function drawTitleScreen(renderer, titleLayout) {
-    const ctx = renderer.ctx;
-    const w = GameConfig.DESIGN_WIDTH;
-    const h = GameConfig.DESIGN_HEIGHT;
-
-    ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
-    ctx.fillRect(0, 0, w, h);
-
-    const bgImg = renderer.imageLoader ? renderer.imageLoader.getSingleImage('title_scroll') : null;
-    if (bgImg) {
-        ctx.drawImage(bgImg, 0, 0, w, h);
-        ctx.fillStyle = 'rgba(12, 10, 18, 0.56)';
-        ctx.fillRect(0, 0, w, 300);
-        ctx.fillStyle = 'rgba(12, 10, 18, 0.74)';
-        ctx.fillRect(0, 920, w, 414);
+    const { ctx } = renderer;
+    drawInkCover(renderer);
+    const { bestRecord, checkpoint, debug, audioMuted } = renderer.state;
+    const { recommendPractice } = titleLayout;
+    let record = recommendPractice ? '「替我牵住线头。」每过一层添一画' : '四大门派  ·  十二重画境';
+    if (debug) record = '调试局 · 模拟广告，不写入本机进度';
+    else if (bestRecord?.victories > 0) {
+        record = `通关 ${bestRecord.victories} 局  ·  已通关门派 ${bestRecord.clearedClasses.length}/4`;
+    } else if (bestRecord?.bestFloor > 1) {
+        record = `最高抵达第 ${bestRecord.bestFloor} 层画境`;
     }
-
-    ctx.strokeStyle = 'rgba(223, 177, 91, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(20, 20, w - 40, h - 40);
-
-    const now = Date.now() / 1000;
-    for (let i = 0; i < 18; i++) {
-        const px = Math.round((w * 0.12) + ((i * 137 + Math.sin(now * 0.8 + i) * 38) % (w * 0.76)));
-        const py = Math.round(h - ((now * (22 + (i % 5) * 7) + i * 95) % (h - 80)));
-        const alpha = 0.35 + 0.45 * Math.sin(now * 2.5 + i);
-        ctx.fillStyle = i % 4 === 0 ? `rgba(232, 90, 71, ${alpha})` : `rgba(255, 224, 130, ${alpha})`;
-        const size = (i % 3 === 0) ? 5 : 3;
-        ctx.fillRect(px, py, size, size);
-    }
-
-    drawPixelPlaque(ctx, 85, 72, 580, 210, {
-        bg: 'rgba(18, 14, 24, 0.88)',
-        border: GameConfig.COLORS.PRIMARY,
-        innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
-        cut: 10,
-        borderWidth: 3,
-        shadowOffset: 6
-    });
-
-    drawCinnabarSeal(ctx, 110, 94, 46, '诡', '#b82d20');
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    ctx.font = `bold 60px ${GameConfig.FONTS.TITLE}`;
-    ctx.fillStyle = '#0c0810';
-    ctx.fillText('画 中 诡 事 录', Math.round(w / 2) + 22, 148 + 4);
-    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-    ctx.fillText('画 中 诡 事 录', Math.round(w / 2) + 19, 148);
-
-    ctx.font = `bold 20px ${GameConfig.FONTS.SERIF}`;
-    ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
-    ctx.fillText('一卷丹青藏百鬼 · 三枚骨骰定乾坤', Math.round(w / 2), 214);
-
-    ctx.font = `bold 14px ${GameConfig.FONTS.UI}`;
-    ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-    ctx.fillText('东方志怪 · 骰驱战棋策略录（共十二重画境）', Math.round(w / 2), 252);
-
-    const bestRecord = renderer.state.bestRecord || null;
-    if (bestRecord && (bestRecord.bestFloor > 1 || bestRecord.victories > 0)) {
-        drawPixelPlaque(ctx, 155, 932, 440, 52, {
-            bg: 'rgba(24, 20, 34, 0.90)',
-            border: GameConfig.COLORS.UI_BORDER_SUB,
-            innerBorder: null,
-            cut: 6,
-            borderWidth: 2,
-            shadowOffset: 3,
-            cornerStuds: false
+    const { floorReadError } = renderer.state;
+    if (titleLayout.retry) drawAction(ctx, titleLayout.retry, titleLayout.retry.label, { primary: false, fontSize: 29 });
+    else if (!drawChapterEntry(ctx, renderer.state, record)) drawRecord(ctx, record, debug);
+    if (needsVictoryCheck(renderer.state)) {
+        drawAction(ctx, titleLayout.continueBtn, '核对末层战绩', { subLabel: '重读后可继续，已通关的旧局将清理', subFontSize: 24 });
+        drawAction(ctx, titleLayout.newBtn, '另开新局', { primary: false });
+    } else if (checkpoint) {
+        drawAction(ctx, titleLayout.continueBtn, resumeAction(checkpoint), {
+            subLabel: floorReadError ? '临时试玩 · 退出后不保留' : resumeDetail(checkpoint),
+            subFontSize: 24
         });
-        ctx.font = `bold 16px ${GameConfig.FONTS.UI}`;
-        ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-        const clearedCount = Array.isArray(bestRecord.clearedClasses) ? bestRecord.clearedClasses.length : 0;
-        const recText = bestRecord.victories > 0
-            ? `✦ 破画记录：已通 ${bestRecord.victories} 局 ｜ 门派圆满 ${clearedCount}/4 ✦`
-            : `✦ 最高探索：第 ${bestRecord.bestFloor} 层画境 ✦`;
-        ctx.fillText(recText, Math.round(w / 2), 958);
-    }
-
-    const startBtn = new ButtonComponent({
-        x: titleLayout.startBtn.x,
-        y: titleLayout.startBtn.y,
-        width: titleLayout.startBtn.w,
-        height: titleLayout.startBtn.h,
-        label: '展 卷 入 画',
-        subLabel: '择选门派 · 踏入十二重诡境',
-        enabled: true,
-        primary: true,
-        fontSize: 30
-    });
-    startBtn.draw(ctx);
-
-    const helpBtn = new ButtonComponent({
-        x: titleLayout.helpBtn.x,
-        y: titleLayout.helpBtn.y,
-        width: titleLayout.helpBtn.w,
-        height: titleLayout.helpBtn.h,
-        label: '破阵法则',
-        enabled: true,
-        primary: false,
-        fontSize: 22
-    });
-    helpBtn.draw(ctx);
-
-    const isMuted = renderer.state.audioMuted;
-    const audioBtn = new ButtonComponent({
-        x: titleLayout.audioBtn.x,
-        y: titleLayout.audioBtn.y,
-        width: titleLayout.audioBtn.w,
-        height: titleLayout.audioBtn.h,
-        label: isMuted ? '雅乐：静音' : '雅乐：开启',
-        enabled: true,
-        primary: false,
-        fontSize: 22
-    });
-    audioBtn.draw(ctx);
-
-    ctx.font = `14px ${GameConfig.FONTS.UI}`;
-    ctx.fillStyle = 'rgba(244, 236, 216, 0.55)';
-    ctx.textAlign = 'center';
-    ctx.fillText('致敬桌游经典 One Card Dungeon · 纯正国风像素重制', Math.round(w / 2), 1298);
-}
-
-/**
- * 2. 择派入画页 (Class Selection Screen)
- */
-export function drawClassSelectionScreen(renderer, layoutMap) {
-    const ctx = renderer.ctx;
-    const w = GameConfig.DESIGN_WIDTH;
-    const h = GameConfig.DESIGN_HEIGHT;
-
-    ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
-    ctx.fillRect(0, 0, w, h);
-
-    const bgImg = renderer.imageLoader ? renderer.imageLoader.getSingleImage('title_scroll') : null;
-    if (bgImg) {
-        ctx.save();
-        ctx.globalAlpha = 0.16;
-        ctx.drawImage(bgImg, 0, 0, w, h);
-        ctx.restore();
-    }
-
-    const currentIdx = renderer.state.ui.classSelectionIndex || 0;
-    const currentClassId = CLASS_ORDER[currentIdx] || 'swordMaster';
-    const classData = ClassData[currentClassId];
-    const bestRecord = renderer.state.bestRecord || {};
-    const isCleared = Array.isArray(bestRecord.clearedClasses) && bestRecord.clearedClasses.includes(currentClassId);
-
-    if (layoutMap.backBtn) {
-        const backBtn = new ButtonComponent({
-            x: layoutMap.backBtn.x,
-            y: layoutMap.backBtn.y,
-            width: layoutMap.backBtn.w,
-            height: layoutMap.backBtn.h,
-            label: '← 卷首',
-            enabled: true,
-            primary: false,
-            fontSize: 20
-        });
-        backBtn.draw(ctx);
-    }
-
-    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-    ctx.font = `bold 40px ${GameConfig.FONTS.TITLE}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('择 派 入 画', Math.round(w / 2), layoutMap.title.y + 28);
-
-    if (layoutMap.helpBtn) {
-        const hBtn = new ButtonComponent({
-            x: layoutMap.helpBtn.x,
-            y: layoutMap.helpBtn.y,
-            width: layoutMap.helpBtn.w,
-            height: layoutMap.helpBtn.h,
-            label: '秘典',
-            enabled: true,
-            primary: false,
-            fontSize: 20
-        });
-        hBtn.draw(ctx);
-    }
-
-    const showRect = layoutMap.showcase;
-    drawPixelPlaque(ctx, showRect.x, showRect.y, showRect.w, showRect.h, {
-        bg: 'rgba(25, 20, 35, 0.96)',
-        border: classData.accentColor || GameConfig.COLORS.PRIMARY,
-        innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
-        cut: 10,
-        borderWidth: 3,
-        shadowOffset: 6
-    });
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    drawCinnabarSeal(ctx, showRect.x + 28, showRect.y + 24, 48, classData.name[0], '#b82d20');
-
-    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-    ctx.font = `bold 38px ${GameConfig.FONTS.TITLE}`;
-    ctx.fillText(classData.name, showRect.x + 90, showRect.y + 40);
-
-    ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-    ctx.font = `bold 17px ${GameConfig.FONTS.UI}`;
-    ctx.fillText(classData.title || '', showRect.x + 92, showRect.y + 72);
-
-    const tagW = 132;
-    ctx.fillStyle = classData.accentColor || GameConfig.COLORS.PRIMARY;
-    ctx.fillRect(showRect.x + showRect.w - tagW - 26, showRect.y + 28, tagW, 34);
-    ctx.fillStyle = '#141018';
-    ctx.font = `bold 17px ${GameConfig.FONTS.UI}`;
-    ctx.textAlign = 'center';
-    ctx.fillText(classData.archetype || '秘传门派', showRect.x + showRect.w - tagW / 2 - 26, showRect.y + 45);
-
-    if (isCleared) {
-        drawCinnabarSeal(ctx, showRect.x + showRect.w - 74, showRect.y + 68, 38, '通', '#2e8b57');
-    }
-
-    const artX = showRect.x + 28;
-    const artY = showRect.y + 104;
-    const artSize = 296;
-
-    drawPixelPlaque(ctx, artX, artY, artSize, artSize, {
-        bg: '#120f18',
-        border: GameConfig.COLORS.PRIMARY,
-        innerBorder: null,
-        cut: 6,
-        borderWidth: 2,
-        shadowOffset: 4,
-        cornerStuds: false
-    });
-
-    const portraitImg = renderer.imageLoader ? renderer.imageLoader.getSingleImage(classData.portraitKey) : null;
-    if (portraitImg) {
-        ctx.drawImage(portraitImg, artX + 4, artY + 4, artSize - 8, artSize - 8);
-    }
-
-    const stageX = artX + artSize + 22;
-    const stageW = showRect.w - artSize - 78;
-    const stageY = artY;
-    const stageH = 186;
-
-    drawPixelPlaque(ctx, stageX, stageY, stageW, stageH, {
-        bg: '#16121f',
-        border: GameConfig.COLORS.UI_BORDER_SUB,
-        innerBorder: null,
-        cut: 6,
-        borderWidth: 2,
-        shadowOffset: 3,
-        cornerStuds: false
-    });
-
-    const floorTile = renderer.imageLoader ? renderer.imageLoader.getImage(0, 'floor') : null;
-    const tileW = 110;
-    const pedX = Math.round(stageX + stageW / 2 - tileW / 2);
-    const pedY = stageY + 52;
-    if (floorTile) {
-        ctx.globalAlpha = 0.85;
-        ctx.drawImage(floorTile, pedX, pedY + 18, tileW, tileW);
-        ctx.globalAlpha = 1.0;
-    }
-
-    renderer.drawShowcaseAnimation({
-        x: stageX,
-        y: stageY - 126,
-        w: stageW,
-        h: stageH
-    }, currentClassId, 138);
-
-    ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-    ctx.font = `bold 13px ${GameConfig.FONTS.UI}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('实机灵体（点击演武）', Math.round(stageX + stageW / 2), stageY + 18);
-
-    const statBoxY = stageY + stageH + 14;
-    const statItems = [
-        { label: '轻功', val: classData.stats.speed, col: GameConfig.COLORS.FOOTWORK },
-        { label: '降伏', val: classData.stats.attack, col: GameConfig.COLORS.ATTACK },
-        { label: '护体', val: classData.stats.defense, col: GameConfig.COLORS.DEFENSE },
-        { label: '射程', val: classData.stats.range, col: GameConfig.COLORS.RANGE }
-    ];
-    const cellW = Math.floor((stageW - 10) / 2);
-    const cellH = 44;
-    statItems.forEach((st, i) => {
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const sx = stageX + col * (cellW + 10);
-        const sy = statBoxY + row * (cellH + 8);
-        ctx.fillStyle = '#211b2e';
-        ctx.fillRect(sx, sy, cellW, cellH);
-        ctx.strokeStyle = st.col;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(sx, sy, cellW, cellH);
-
-        ctx.fillStyle = st.col;
-        ctx.font = `bold 16px ${GameConfig.FONTS.UI}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(st.label, sx + 12, sy + 22);
-
-        ctx.fillStyle = GameConfig.COLORS.TEXT;
-        ctx.font = `bold 22px ${GameConfig.FONTS.NUM}`;
-        ctx.textAlign = 'right';
-        ctx.fillText(`${st.val}`, sx + cellW - 12, sy + 23);
-    });
-
-    const skillBoxX = showRect.x + 28;
-    const skillBoxY = artY + artSize + 22;
-    const skillBoxW = showRect.w - 56;
-    const skillBoxH = showRect.h - (artY - showRect.y + artSize) - 46;
-
-    drawPixelPlaque(ctx, skillBoxX, skillBoxY, skillBoxW, skillBoxH, {
-        bg: '#221c30',
-        border: GameConfig.COLORS.UI_BORDER,
-        innerBorder: null,
-        cut: 6,
-        borderWidth: 2,
-        shadowOffset: 3,
-        cornerStuds: false
-    });
-
-    const skillObj = classData.skills && classData.skills[0] ? classData.skills[0] : { name: '秘术', cooldown: 'per_level' };
-    ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-    ctx.font = `bold 23px ${GameConfig.FONTS.TITLE}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`【独门秘术 · ${skillObj.name}】`, skillBoxX + 18, skillBoxY + 30);
-
-    const cdLabel = skillObj.cooldown === 'per_turn' ? '1血每回免费 / 燃血每层1次' : '每层画卷限施一次';
-    ctx.fillStyle = GameConfig.COLORS.CINNABAR_LIGHT;
-    ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
-    ctx.textAlign = 'right';
-    ctx.fillText(cdLabel, skillBoxX + skillBoxW - 18, skillBoxY + 30);
-
-    ctx.strokeStyle = 'rgba(223, 177, 91, 0.25)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(skillBoxX + 18, skillBoxY + 50);
-    ctx.lineTo(skillBoxX + skillBoxW - 18, skillBoxY + 50);
-    ctx.stroke();
-
-    ctx.fillStyle = GameConfig.COLORS.TEXT;
-    ctx.font = `20px ${GameConfig.FONTS.UI}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const nextY = drawWrappedText(ctx, classData.desc, skillBoxX + 20, skillBoxY + 64, skillBoxW - 40, 30);
-
-    if (classData.tacticalTip) {
-        ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-        ctx.font = `bold 17px ${GameConfig.FONTS.UI}`;
-        drawWrappedText(ctx, `✦ 破局要诀：${classData.tacticalTip}`, skillBoxX + 20, nextY + 10, skillBoxW - 40, 25);
-    }
-
-    CLASS_ORDER.forEach((id, idx) => {
-        const rect = layoutMap.icons[id];
-        if (!rect) return;
-        const isSelected = idx === currentIdx;
-        const cInfo = ClassData[id];
-        const dy = isSelected ? -6 : 0;
-
-        drawPixelPlaque(ctx, rect.x, rect.y + dy, rect.w, rect.h, {
-            bg: isSelected ? '#312744' : '#1b1626',
-            border: isSelected ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.UI_BORDER_SUB,
-            innerBorder: isSelected ? cInfo.accentColor : null,
-            cut: 6,
-            borderWidth: isSelected ? 3 : 2,
-            shadowOffset: isSelected ? 5 : 2,
-            cornerStuds: false
-        });
-
-        const pThumb = renderer.imageLoader ? renderer.imageLoader.getSingleImage(cInfo.portraitKey) : null;
-        if (pThumb) {
-            ctx.drawImage(pThumb, rect.x + 8, rect.y + 12 + dy, 46, 46);
-            ctx.strokeStyle = isSelected ? GameConfig.COLORS.ACTIVE : '#5c5068';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(rect.x + 8, rect.y + 12 + dy, 46, 46);
-        }
-
-        ctx.fillStyle = isSelected ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.TEXT;
-        ctx.font = `bold 19px ${GameConfig.FONTS.TITLE}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(cInfo.name, rect.x + 60, rect.y + 26 + dy);
-
-        ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-        ctx.font = `12px ${GameConfig.FONTS.UI}`;
-        ctx.fillText(cInfo.archetype || '', rect.x + 60, rect.y + 49 + dy);
-
-        ctx.fillStyle = isSelected ? cInfo.accentColor : '#6e657c';
-        ctx.font = `bold 12px ${GameConfig.FONTS.UI}`;
-        ctx.textAlign = 'center';
-        ctx.fillText(isSelected ? '◆ 已选 ◆' : '切换', Math.round(rect.x + rect.w / 2), rect.y + 80 + dy);
-    });
-
-    const btn = layoutMap.confirmBtn;
-    const confirmButton = new ButtonComponent({
-        x: btn.x,
-        y: btn.y,
-        width: btn.w,
-        height: btn.h,
-        label: `盖印入画 · 选定${classData.name}`,
-        subLabel: '执三枚气运骨骰，闯十二重诡事画卷',
-        enabled: true,
-        primary: true,
-        variant: 'cinnabar',
-        fontSize: 28
-    });
-    confirmButton.draw(ctx);
-}
-
-/**
- * 3. 画境古祠休整与参悟升级弹窗 (Between Levels Modal)
- */
-export function drawBetweenLevelsModal(renderer, panels) {
-    const ctx = renderer.ctx;
-    const width = GameConfig.DESIGN_WIDTH;
-    const height = GameConfig.DESIGN_HEIGHT;
-    const state = renderer.state;
-    const p = state.player;
-
-    ctx.fillStyle = 'rgba(8, 6, 14, 0.82)';
-    ctx.fillRect(0, 0, width, height);
-
-    const pRect = panels.panel;
-    drawPixelPlaque(ctx, pRect.x, pRect.y, pRect.w, pRect.h, {
-        bg: '#1a1524',
-        border: GameConfig.COLORS.PRIMARY,
-        innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
-        cut: 10,
-        borderWidth: 3,
-        shadowOffset: 8
-    });
-
-    const shrineImg = renderer.imageLoader ? renderer.imageLoader.getSingleImage('banner_shrine') : null;
-    const bannerX = pRect.x + 18;
-    const bannerY = pRect.y + 58;
-    const bannerW = pRect.w - 36;
-    const bannerH = 216;
-
-    if (shrineImg) {
-        ctx.drawImage(shrineImg, bannerX, bannerY, bannerW, bannerH);
-        ctx.strokeStyle = GameConfig.COLORS.UI_BORDER_SUB;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bannerX, bannerY, bannerW, bannerH);
-    }
-
-    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-    ctx.font = `bold 28px ${GameConfig.FONTS.TITLE}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const title = state.ui.upgradeMode ? GameConfig.TEXT.UPGRADE_TITLE : `第 ${state.levelIndex} 层告捷 · 画境古祠休整`;
-    ctx.fillText(title, Math.round(pRect.x + pRect.w / 2), pRect.y + 32);
-
-    const nextLvl = LevelData[state.levelIndex] || null;
-    const infoY = bannerY + bannerH + 14;
-    drawPixelPlaque(ctx, bannerX, infoY, bannerW, 110, {
-        bg: '#231d31',
-        border: nextLvl && nextLvl.isBoss ? GameConfig.COLORS.CINNABAR_LIGHT : GameConfig.COLORS.UI_BORDER_SUB,
-        innerBorder: null,
-        cut: 6,
-        borderWidth: 2,
-        shadowOffset: 2,
-        cornerStuds: false
-    });
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.font = `bold 19px ${GameConfig.FONTS.TITLE}`;
-    ctx.fillStyle = nextLvl && nextLvl.isBoss ? GameConfig.COLORS.CINNABAR_LIGHT : GameConfig.COLORS.ACTIVE;
-    if (nextLvl) {
-        const monsterSummary = summarizeMonsters(nextLvl.monsters);
-        ctx.fillText(
-            `下一卷预告：第 ${nextLvl.id} 层【${nextLvl.name}】${nextLvl.isBoss ? ' · 首领镇守！' : ''}`,
-            bannerX + 16,
-            infoY + 26
-        );
-        ctx.font = `16px ${GameConfig.FONTS.UI}`;
-        ctx.fillStyle = GameConfig.COLORS.TEXT;
-        ctx.fillText(`敌情侦察：${monsterSummary}`, bannerX + 16, infoY + 58);
-    }
-
-    ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
-    ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-    ctx.fillText(
-        `当前自身：道行 ${p.hp}/${p.maxHp} ｜ 基础 轻功${p.baseSpeed} · 降伏${p.baseAttack} · 护体${p.baseDefense} · 射程${p.baseRange}`,
-        bannerX + 16,
-        infoY + 88
-    );
-
-    if (state.ui.upgradeMode) {
-        const opts = panels.upgradeOptions;
-        const btns = [
-            { rect: opts.speed, label: `轻功 +1  (${p.baseSpeed} → ${p.baseSpeed + 1})`, sub: '每回保底移速提升' },
-            { rect: opts.attack, label: `降伏 +1  (${p.baseAttack} → ${p.baseAttack + 1})`, sub: '击穿重甲高防强敌' },
-            { rect: opts.defense, label: `护体 +1  (${p.baseDefense} → ${p.baseDefense + 1})`, sub: '抵御群妖合击整除' },
-            { rect: opts.range, label: `射程 +1  (${p.baseRange} → ${p.baseRange + 1})`, sub: '先手隔空诛灭妖邪' }
-        ];
-        btns.forEach(b => {
-            const comp = new ButtonComponent({
-                x: b.rect.x,
-                y: b.rect.y,
-                width: b.rect.w,
-                height: b.rect.h,
-                label: b.label,
-                subLabel: b.sub,
-                enabled: true,
-                primary: false,
-                fontSize: 22
-            });
-            comp.draw(ctx);
-        });
-
-        if (panels.backToChoice) {
-            const backComp = new ButtonComponent({
-                x: panels.backToChoice.x,
-                y: panels.backToChoice.y,
-                width: panels.backToChoice.w,
-                height: panels.backToChoice.h,
-                label: '← 返回重选（改选灵葫回春）',
-                enabled: true,
-                primary: false,
-                fontSize: 18
-            });
-            backComp.draw(ctx);
-        }
+        drawAction(ctx, titleLayout.newBtn, '另开新局', { primary: false });
+    } else if (floorReadError) {
+        drawAction(ctx, titleLayout.startBtn, '临时入画', { primary: false, subLabel: '旧存档受保护 · 本次进度不保存', subFontSize: 24 });
     } else {
-        const missingHp = p.maxHp - p.hp;
-        const healBtn = new ButtonComponent({
-            x: panels.heal.x,
-            y: panels.heal.y,
-            width: panels.heal.w,
-            height: panels.heal.h,
-            label: '灵葫回春',
-            subLabel: missingHp > 0 ? `恢复 ${missingHp} 点道行至满值 (${p.maxHp}/${p.maxHp})` : '道行已满（推荐参悟古碑）',
-            enabled: true,
-            primary: p.hp <= 3,
-            fontSize: 26
+        drawAction(ctx, titleLayout.startBtn, recommendPractice ? '直接入画' : '展 卷 入 画', {
+            primary: !recommendPractice, subLabel: recommendPractice ? '主卷 · 十二层' : '择选门派，挑战十二重画境', subFontSize: 24
         });
-        healBtn.draw(ctx);
-
-        const growthBtn = new ButtonComponent({
-            x: panels.growth.x,
-            y: panels.growth.y,
-            width: panels.growth.w,
-            height: panels.growth.h,
-            label: '参悟古碑',
-            subLabel: '四维基础属性任选 +1',
-            enabled: true,
-            primary: p.hp > 3,
-            fontSize: 26
-        });
-        growthBtn.draw(ctx);
     }
+    drawAction(ctx, titleLayout.practiceBtn, recommendPractice ? '初入画境 · 学破阵' : '三回合练习', {
+        primary: recommendPractice, subLabel: recommendPractice ? GameConfig.TEXT.PRACTICE.NOTICE : '固定骰面 · 可重练',
+        fontSize: recommendPractice ? 37 : 30, subFontSize: 24
+    });
+    drawAction(ctx, titleLayout.archiveBtn, '画外异闻', {
+        primary: false, subLabel: '案卷 · 残局', fontSize: 31, subFontSize: 24
+    });
+    drawAction(ctx, titleLayout.schoolBtn, '同局异解', { primary: false, fontSize: 30 });
+    drawAction(ctx, titleLayout.helpBtn, '玩法与设置', { primary: false, fontSize: 29 });
+    drawAction(ctx, titleLayout.audioBtn, audioMuted ? '声音已关' : '声音已开', { primary: false, fontSize: 29 });
 }
 
-function summarizeMonsters(monsters = []) {
-    const counts = new Map();
-    monsters.forEach(m => {
-        const key = m.type;
-        if (!counts.has(key)) {
-            counts.set(key, { name: m.name, count: 0, hp: m.hp, atk: m.attack, def: m.defense, rng: m.range });
-        }
-        counts.get(key).count++;
-    });
-    return Array.from(counts.values())
-        .map(item => `${item.name}×${item.count} (血${item.hp}/攻${item.atk}/防${item.def}/程${item.rng})`)
-        .join('，');
-}
+const rules = [
+    ['先配三骰', '点骰子再点属性槽，也能拖动互换。', '一键配骰有备选时，再点可切换。', '拔剑前都能改，点已分配的骰子撤回。'],
+    ['再走位', '点青格预演。长按妖物看它能打的红框。', '拔剑后点青格移动。直走耗 2，斜走耗 3。', '同形印是出手位。橙待定，蓝免伤，红受伤。'],
+    ['出剑破防', '射程内无遮挡，降伏够破防才能出剑。', '防 4 耗 4 降伏，一剑减 1 血，可连斩。', '移动时可先点妖，落脚时出一剑。'],
+    ['收剑迎击', '妖物先移动再合击。合击÷护体，舍去小数。', '合击 8、护体 5，损 1 点道行。护体 9 则免伤。', '清场可点前往阶梯。点关名重看提示。']
+];
 
-/**
- * 4. 胜负终局结算弹窗 (Victory & Game Over Modals)
- */
-export function drawEndGameModal(renderer, endLayout, isVictory = false) {
-    const ctx = renderer.ctx;
-    const width = GameConfig.DESIGN_WIDTH;
-    const height = GameConfig.DESIGN_HEIGHT;
-    const state = renderer.state;
-    const p = state.player;
-    const stats = state.stats || {};
-    const className = (p.class && ClassData[p.class]) ? ClassData[p.class].name : '侠客';
-
-    ctx.fillStyle = isVictory ? 'rgba(14, 11, 18, 0.86)' : 'rgba(8, 5, 10, 0.88)';
-    ctx.fillRect(0, 0, width, height);
-
-    if (isVictory) {
-        const now = Date.now() / 1000;
-        for (let i = 0; i < 24; i++) {
-            const px = Math.round((i * 97 + Math.sin(now * 1.4 + i) * 45) % width);
-            const py = Math.round((now * (45 + (i % 4) * 15) + i * 83) % height);
-            ctx.fillStyle = i % 3 === 0 ? '#ff6f61' : '#ffe082';
-            ctx.fillRect(px, py, 6, 6);
-        }
-    }
-
-    const pRect = endLayout.panel;
-    drawPixelPlaque(ctx, pRect.x, pRect.y, pRect.w, pRect.h, {
-        bg: '#191423',
-        border: isVictory ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.CINNABAR_LIGHT,
-        innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
-        cut: 10,
-        borderWidth: 3,
-        shadowOffset: 8
-    });
-
-    drawCinnabarSeal(
-        ctx,
-        pRect.x + 24,
-        pRect.y + 18,
-        46,
-        isVictory ? '捷' : '殁',
-        isVictory ? '#c93b2b' : '#4a2328'
-    );
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `bold 38px ${GameConfig.FONTS.TITLE}`;
-    ctx.fillStyle = isVictory ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.CINNABAR_LIGHT;
-    ctx.fillText(isVictory ? '破 画 而 出 · 大 捷' : '魂 困 画 中 · 败 北', Math.round(pRect.x + pRect.w / 2) + 14, pRect.y + 42);
-
-    const imgKey = isVictory ? 'banner_victory' : 'banner_gameover';
-    const bannerImg = renderer.imageLoader ? renderer.imageLoader.getSingleImage(imgKey) : null;
-    const bx = pRect.x + 20;
-    const by = pRect.y + 78;
-    const bw = pRect.w - 40;
-    const bh = 250;
-    if (bannerImg) {
-        ctx.drawImage(bannerImg, bx, by, bw, bh);
-        ctx.strokeStyle = isVictory ? GameConfig.COLORS.PRIMARY : '#6d3030';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(bx, by, bw, bh);
-    }
-
-    ctx.font = `19px ${GameConfig.FONTS.SERIF}`;
-    ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
-    const epilogue = isVictory
-        ? `【${className}】勘破十二重丹青迷障，朱印碎裂，终见天日！`
-        : `【${className}】力战至第 ${state.levelIndex} 层【${state.levelName}】，灯灭墨凝……`;
-    ctx.fillText(epilogue, Math.round(pRect.x + pRect.w / 2), by + bh + 32);
-
-    const gridY = by + bh + 64;
-    const statCards = [
-        { label: isVictory ? '勘破画卷' : '止步画卷', val: `第 ${state.levelIndex} / 12 层` },
-        { label: '历经回合', val: `${stats.turnsTaken || 1} 回合` },
-        { label: '诛灭妖邪', val: `${stats.monstersSlain || 0} 尊` },
-        { label: '护体化伤', val: `${stats.totalDamageBlocked || 0} 点` }
+function diceRules({ practice, riddle, school, ui }, body) {
+    if (practice) return [
+        '首轮点金框骰，再点金框槽，不能撤回。',
+        '后两轮可点骰撤回，也能拖动互换。',
+        '第二轮「试配一次」，第三轮「帮我配骰」。'
     ];
-    const cw = Math.floor((bw - 18) / 2);
-    const ch = 64;
-    statCards.forEach((sc, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
-        const cx = bx + col * (cw + 18);
-        const cy = gridY + row * (ch + 14);
-        ctx.fillStyle = '#241d33';
-        ctx.fillRect(cx, cy, cw, ch);
-        ctx.strokeStyle = GameConfig.COLORS.UI_BORDER_SUB;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx, cy, cw, ch);
-
-        ctx.textAlign = 'left';
-        ctx.font = `16px ${GameConfig.FONTS.UI}`;
-        ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-        ctx.fillText(sc.label, cx + 16, cy + 32);
-
-        ctx.textAlign = 'right';
-        ctx.font = `bold 22px ${GameConfig.FONTS.NUM}`;
-        ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-        ctx.fillText(sc.val, cx + cw - 16, cy + 33);
-    });
-
-    const retryBtn = new ButtonComponent({
-        x: endLayout.retryBtn.x,
-        y: endLayout.retryBtn.y,
-        width: endLayout.retryBtn.w,
-        height: endLayout.retryBtn.h,
-        label: isVictory ? '再入画境' : '重整旗鼓',
-        subLabel: `以【${className}】重新挑战`,
-        enabled: true,
-        primary: true,
-        variant: isVictory ? null : 'cinnabar',
-        fontSize: 26
-    });
-    retryBtn.draw(ctx);
-
-    const menuBtn = new ButtonComponent({
-        x: endLayout.menuBtn.x,
-        y: endLayout.menuBtn.y,
-        width: endLayout.menuBtn.w,
-        height: endLayout.menuBtn.h,
-        label: '另择门派',
-        subLabel: '返回门派名录',
-        enabled: true,
-        primary: false,
-        fontSize: 26
-    });
-    menuBtn.draw(ctx);
+    if (riddle) body[1] = ui.riddleGuide
+        ? '点「停指引」后，可再点「提示」看解法。'
+        : '骰面固定，点「提示」看解法和指引。';
+    else if (school) body[1] = school.guide
+        ? '跟金框试招，点「自己试」收起指引。'
+        : '点「看指引」，跟着金框练习秘术。';
+    return body;
 }
 
-/**
- * 5. 破阵法则与百鬼图鉴弹窗 (Help & Bestiary Modal)
- */
-export function drawHelpModal(renderer, helpLayout) {
-    if (!helpLayout) return;
-    const ctx = renderer.ctx;
-    const w = GameConfig.DESIGN_WIDTH;
-    const h = GameConfig.DESIGN_HEIGHT;
-    const tab = renderer.state.ui.helpTab || 'rules';
+function goalRule({ practice, school, riddle, revisit, debug }, standard) {
+    if (practice) return '练习斩一只蝎子就赢，主卷清场后走阶梯。';
+    if (school) return `${school.rolls.length} 回合内斩尽妖物，末轮别提前收剑。`;
+    if (riddle?.keepHp) return `妖袭后至少余 ${riddle.keepHp} 点道行，本折才达标。`;
+    if (riddle) return '达成题目目标后收剑，妖袭后须存活。';
+    if (revisit) return '先经过「证」字格，再斩最后一妖。';
+    if (debug) return '清场后可点「前往阶梯」自动赶路。';
+    return standard;
+}
 
-    ctx.fillStyle = 'rgba(8, 6, 14, 0.86)';
-    ctx.fillRect(0, 0, w, h);
+const tactics = {
+    giantScorpion: ['借墙避开合击，再逐只击破。', '有 4 点降伏就够出一剑。'],
+    flyingHead: ['射程很远，先利用石壁遮挡。', '攒够 6 点降伏就能连斩两剑。'],
+    mandrill: ['移动慢，防御很高。', '降伏 7 能刺，护体 8 挡一只。'],
+    dragon: ['能打到 5 格外，别只靠距离躲。', '靠墙走位，或把大骰分给护体。']
+};
 
-    const pRect = helpLayout.panel;
-    drawPixelPlaque(ctx, pRect.x, pRect.y, pRect.w, pRect.h, {
-        bg: '#1b1626',
-        border: GameConfig.COLORS.PRIMARY,
-        innerBorder: GameConfig.COLORS.UI_BORDER_SUB,
-        cut: 10,
-        borderWidth: 3,
-        shadowOffset: 8
-    });
-
-    ctx.textAlign = 'center';
+function guidePage(ctx, renderer, x, y, index, monsters, spirits) {
+    const accents = ['#eec87c', '#78ead4', '#ff9182', '#90caff'];
+    const color = accents[index];
+    ctx.fillStyle = '#231e2e';
+    ctx.fillRect(x, y, 624, 186);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y + 6, 5, 174);
+    const key = Object.keys(spirits ? CaseMonsters : tactics)[index];
+    const m = (spirits ? CaseMonsters : MonsterData)[key];
+    let [title, ...body] = rules[index];
+    let indent = 22;
+    if (monsters) {
+        let drawn;
+        if (spirits) drawn = drawSpirit(renderer, key, x + 72, y + 95, 116);
+        else {
+            const sprites = renderer.state.spriteAnimationManager?.spriteCache.get(MONSTER_SPRITE_MAP[key]);
+            drawn = drawFrames(ctx, sprites?.get('idle'), Math.floor(Date.now() / 240), x + 18, y + 32, 110);
+        }
+        if (!drawn) drawCinnabarSeal(ctx, x + 36, y + 59, 72, m.name[0]);
+        title = m.name + ' · ' + m.title;
+        const tips = spirits ? m.trait.split('。').filter(Boolean).map(line => line + '。') : tactics[key];
+        body = [`血 ${m.hp}   攻 ${m.attack}   防 ${m.defense}   速 ${m.speed}   射程 ${m.range}`, ...tips];
+        indent = 140;
+    } else if (index === 0) body = diceRules(renderer.state, body);
+    else if (index === 3) body[2] = goalRule(renderer.state, body[2]);
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = `bold 32px ${GameConfig.FONTS.TITLE}`;
-    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
-    ctx.fillText('画 中 诡 事 录 · 秘 典', Math.round(pRect.x + pRect.w / 2), pRect.y + 38);
-
-    const rulesTabBtn = new ButtonComponent({
-        x: helpLayout.rulesTab.x,
-        y: helpLayout.rulesTab.y,
-        width: helpLayout.rulesTab.w,
-        height: helpLayout.rulesTab.h,
-        label: '破阵法则',
-        enabled: true,
-        primary: tab === 'rules',
-        fontSize: 22
-    });
-    rulesTabBtn.draw(ctx);
-
-    const bestiaryTabBtn = new ButtonComponent({
-        x: helpLayout.bestiaryTab.x,
-        y: helpLayout.bestiaryTab.y,
-        width: helpLayout.bestiaryTab.w,
-        height: helpLayout.bestiaryTab.h,
-        label: '百鬼图鉴',
-        enabled: true,
-        primary: tab === 'bestiary',
-        fontSize: 22
-    });
-    bestiaryTabBtn.draw(ctx);
-
-    const contentX = pRect.x + 28;
-    let curY = pRect.y + 150;
-    const contentW = pRect.w - 56;
-
-    if (tab === 'rules') {
-        const sections = [
-            {
-                tag: '壹 · 气运配骰',
-                color: GameConfig.COLORS.ACTIVE,
-                body: '每回合投掷 3 颗气运骰，分别置入【轻功】【降伏】【护体】槽（茅山道士可每层一次将骰子置入【射程】槽）。总属性 = 门派基础值 + 骰子点数。可拖拽、点击互换，或点【一键配骰】取推荐。再点可试另一配法、换回推荐，确认后才行动。'
-            },
-            {
-                tag: '贰 · 轻功走位',
-                color: GameConfig.COLORS.FOOTWORK,
-                body: '破阵阶段可自由移动与出招：上下左右【直行消耗 2 点轻功】，斜向【对角消耗 3 点轻功】。点击任意高亮可达格即可自动寻路前往；石壁与存活妖物不可穿过。'
-            },
-            {
-                tag: '叁 · 降伏诛邪',
-                color: GameConfig.COLORS.ATTACK,
-                body: '目标妖物处于【射程】内且无石壁遮挡视线，点击妖物即可出招：每次消耗等同该妖物【防御值】的降伏点数，造成 1 点伤害；点数充足可连续斩击！'
-            },
-            {
-                tag: '肆 · 护体抗袭与破卷',
-                color: GameConfig.COLORS.DEFENSE,
-                body: '回合结束群妖先移至最远可击处再合击：受到伤害 = 向下取整（命中妖物总攻击 ÷ 我方护体）。护体高于总攻即可【金钟免伤】！诛灭群妖后踏上楼梯出口即可破入下一卷。'
-            }
-        ];
-
-        sections.forEach(sec => {
-            ctx.fillStyle = '#241e33';
-            ctx.fillRect(contentX, curY, contentW, 160);
-            ctx.strokeStyle = sec.color;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(contentX, curY, contentW, 160);
-
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.font = `bold 21px ${GameConfig.FONTS.TITLE}`;
-            ctx.fillStyle = sec.color;
-            ctx.fillText(sec.tag, contentX + 16, curY + 26);
-
-            ctx.textBaseline = 'top';
-            ctx.font = `17px ${GameConfig.FONTS.UI}`;
-            ctx.fillStyle = GameConfig.COLORS.TEXT;
-            drawWrappedText(ctx, sec.body, contentX + 16, curY + 50, contentW - 32, 25);
-
-            curY += 174;
-        });
-    } else {
-        const monsterKeys = ['giantScorpion', 'flyingHead', 'mandrill', 'dragon'];
-        monsterKeys.forEach((mKey, idx) => {
-            const m = MonsterData[mKey];
-            const cardH = 160;
-            ctx.fillStyle = '#241e33';
-            ctx.fillRect(contentX, curY, contentW, cardH);
-            ctx.strokeStyle = m.isBoss ? GameConfig.COLORS.CINNABAR_LIGHT : GameConfig.COLORS.UI_BORDER_SUB;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(contentX, curY, contentW, cardH);
-
-            const spriteId = MONSTER_SPRITE_MAP[mKey];
-            const spriteMap = renderer.state.spriteAnimationManager
-                ? renderer.state.spriteAnimationManager.spriteCache.get(spriteId)
-                : null;
-            const idleFrames = spriteMap ? spriteMap.get('idle') : null;
-            if (idleFrames && idleFrames.length > 0) {
-                const frameIdx = Math.floor(Date.now() / 200 + idx) % idleFrames.length;
-                ctx.drawImage(idleFrames[frameIdx], contentX + 14, curY + 26, 106, 106);
-            }
-
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.font = `bold 23px ${GameConfig.FONTS.TITLE}`;
-            ctx.fillStyle = m.isBoss ? GameConfig.COLORS.CINNABAR_LIGHT : GameConfig.COLORS.PRIMARY;
-            ctx.fillText(`${m.name} · ${m.title || ''}`, contentX + 132, curY + 30);
-
-            ctx.font = `bold 16px ${GameConfig.FONTS.NUM}`;
-            ctx.fillStyle = GameConfig.COLORS.TEXT;
-            ctx.fillText(
-                `血:${m.hp}  攻:${m.attack}  防(破甲消耗):${m.defense}  速:${m.speed}  程:${m.range}`,
-                contentX + 132,
-                curY + 66
-            );
-
-            ctx.textBaseline = 'top';
-            ctx.font = `16px ${GameConfig.FONTS.UI}`;
-            ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
-            drawWrappedText(ctx, `应对：${m.trait || ''}`, contentX + 132, curY + 94, contentW - 148, 24);
-
-            curY += cardH + 14;
-        });
+    ctx.fillStyle = color;
+    ctx.fillText(title, x + indent, y + 32, 606 - indent);
+    ctx.font = `${monsters ? 26 : 29}px ${GameConfig.FONTS.UI}`;
+    ctx.fillStyle = GameConfig.COLORS.TEXT;
+    for (let i = 0; i < body.length; i++) {
+        ctx.fillText(body[i], x + indent, y + 78 + i * 39, 606 - indent);
     }
-
-    const closeBtn = new ButtonComponent({
-        x: helpLayout.closeBtn.x,
-        y: helpLayout.closeBtn.y,
-        width: helpLayout.closeBtn.w,
-        height: helpLayout.closeBtn.h,
-        label: '合上秘典 · 继续破阵',
-        enabled: true,
-        primary: true,
-        fontSize: 24
-    });
-    closeBtn.draw(ctx);
 }
 
-/**
- * 6. 章节入场展卷横幅 (Chapter Unfurl Banner)
- */
+export function drawHelpModal(renderer, layout) {
+    const { ctx, state } = renderer;
+    const { panel, rulesTab, bestiaryTab, spiritsTab, settingsTab, closeBtn } = layout;
+    const rewards = state.rewardReview && state.ui.helpTab === 'rewards';
+    const settings = rewards || state.ui.helpTab === 'settings';
+    const spirits = state.ui.helpTab === 'spirits';
+    const monsters = spirits || state.ui.helpTab === 'bestiary';
+    ctx.save();
+    ctx.fillStyle = 'rgba(9, 6, 15, 0.86)';
+    ctx.fillRect(0, 0, GameConfig.DESIGN_WIDTH, GameConfig.DESIGN_HEIGHT);
+    drawPixelPlaque(ctx, panel.x, panel.y, panel.w, panel.h, { cut: 12, shadowOffset: 8 });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 42px ${GameConfig.FONTS.TITLE}`;
+    ctx.fillStyle = GameConfig.COLORS.PRIMARY;
+    ctx.fillText(rewards ? '本次激励核对' : settings ? '声音与触感' : monsters ? '图鉴 · 基础属性' : '画中秘典', 375, panel.y + 53);
+    drawAction(ctx, rulesTab, '法则', { primary: !monsters && !settings, fontSize: 30 });
+    drawAction(ctx, bestiaryTab, '主卷妖物', { primary: monsters && !spirits, fontSize: 28 });
+    drawAction(ctx, spiritsTab, '异闻妖物', { primary: spirits, fontSize: 28 });
+    drawAction(ctx, settingsTab, '设置', { primary: settings, fontSize: 30 });
+    if (rewards) drawRewardReview(renderer, layout);
+    else if (settings) drawFeedbackPage(renderer, layout.feedbackRows);
+    else {
+        for (let i = 0; i < rules.length; i++) {
+            guidePage(ctx, renderer, rulesTab.x, panel.y + 213 + i * 202, i, monsters, spirits);
+        }
+    }
+    drawAction(ctx, closeBtn, '合上秘典');
+    ctx.restore();
+}
+
 export function drawChapterUnfurlBanner(renderer) {
-    const until = renderer.state.ui ? renderer.state.ui.chapterBannerUntil : 0;
+    const ui = renderer.state.ui;
+    const until = ui?.chapterBannerUntil;
     const now = Date.now();
-    if (!until || now >= until) return;
+    if (!until || now >= until) {
+        if (ui?.chapterBannerBounds) ui.chapterBannerBounds = null;
+        return;
+    }
 
     const remaining = until - now;
-    const total = 1800;
+    const total = GameConfig.UI.BANNER_MS;
     const elapsed = total - remaining;
 
     let alpha = 1;
@@ -938,17 +313,22 @@ export function drawChapterUnfurlBanner(renderer) {
     const ctx = renderer.ctx;
     const cx = Math.round(GameConfig.DESIGN_WIDTH / 2);
     const cy = 470;
-    const fullW = 580;
+    const fullW = 630;
     const curW = Math.max(80, Math.round(fullW * expand));
-    const h = 112;
+    const vista = roomForVista(renderer.viewport) ? null : battleVista(renderer.state);
+    const artHeight = vista ? 145 : 0;
+    const h = 169 + artHeight;
     const rx = Math.round(cx - curW / 2);
-    const ry = Math.round(cy - h / 2);
+    const ry = Math.round(cy - 169 / 2) - artHeight;
+    // 命中按上一帧实画的卷轴，含短屏插画和两端轴头。未画出的区域仍可操作。
+    ui.chapterBannerBounds = { x: rx - 12, y: ry - 14, w: curW + 24, h: h + 28, until };
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
     ctx.fillStyle = 'rgba(22, 17, 30, 0.94)';
     ctx.fillRect(rx, ry, curW, h);
+    if (vista) drawVista(ctx, vista, rx + 2, ry + 2, curW - 4, artHeight - 2);
     ctx.strokeStyle = GameConfig.COLORS.PRIMARY;
     ctx.lineWidth = 3;
     ctx.strokeRect(rx, ry, curW, h);
@@ -962,23 +342,23 @@ export function drawChapterUnfurlBanner(renderer) {
     ctx.fillRect(rx - 10, ry + h + 8, 10, 6);
     ctx.fillRect(rx + curW, ry + h + 8, 10, 6);
 
-    if (expand > 0.55) {
-        const actIdx = Math.min(3, Math.floor((renderer.state.levelIndex - 1) / 3));
-        const act = GameConfig.ACTS[actIdx];
+    if (expand > 0.94) {
+        const act = actForLevel(renderer.state.levelIndex);
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
+        const { caseId, archive } = renderer.state;
+        ctx.font = `bold 25px ${GameConfig.FONTS.UI}`;
         ctx.fillStyle = act.borderAccent;
-        ctx.fillText(act.name, cx, cy - 28);
+        ctx.fillText(caseId ? `${CaseStories[archive.region].name} · 第 ${caseId} 案` : act.name, cx, cy - 51);
 
-        ctx.font = `bold 34px ${GameConfig.FONTS.TITLE}`;
+        ctx.font = `bold 37px ${GameConfig.FONTS.TITLE}`;
         ctx.fillStyle = GameConfig.COLORS.TEXT;
-        ctx.fillText(`第 ${renderer.state.levelIndex} 层 · ${renderer.state.levelName}`, cx, cy + 4);
+        ctx.fillText(`第 ${renderer.state.levelIndex} 层 · ${renderer.state.levelName}`, cx, cy - 3, fullW - 46);
 
-        ctx.font = `16px ${GameConfig.FONTS.SERIF}`;
-        ctx.fillStyle = GameConfig.COLORS.PARCHMENT_DARK;
-        ctx.fillText(renderer.state.levelSubtitle || '', cx, cy + 36);
+        ctx.font = `28px ${GameConfig.FONTS.SERIF}`;
+        ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
+        ctx.fillText(renderer.state.levelSubtitle || '', cx, cy + 49, fullW - 46);
     }
 
     ctx.restore();

@@ -8,6 +8,8 @@ export const GameConfig = {
     GRID_OFFSET_X: 75, // (750 - 6 * 100) / 2
     GRID_OFFSET_Y: 180, // 留出顶部状态栏与敌袭推演条空间
 
+    SLOT_KEYS: { q: 'footwork', w: 'subjugation', e: 'goldenBell', r: 'range' },
+
     FONTS: {
         TITLE: '"STKaiti", "Kaiti SC", "KaiTi", "Songti SC", "Noto Serif SC", serif',
         SERIF: '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif',
@@ -18,6 +20,9 @@ export const GameConfig = {
     // UI Layout Constants (Zero-overlap vertical bands for 750x1334)
     UI: {
         MARGIN: 24,
+        BANNER_MS: 2900,
+        EVIDENCE_SEAL_MS: 640,
+        TRAINING_RESULT_MS: 520,
         HEADER_Y: 18,
         HEADER_HEIGHT: 98,
 
@@ -25,34 +30,34 @@ export const GameConfig = {
         THREAT_BAR_HEIGHT: 44,
 
         // Band below 6x6 board (board ends at 180 + 600 = 780)
-        SKILL_BUTTON_X: 40,
-        SKILL_BUTTON_Y: 796,
-        SKILL_BUTTON_WIDTH: 196,
-        SKILL_BUTTON_HEIGHT: 66,
+        SKILL_BUTTON_X: 32,
+        SKILL_BUTTON_Y: 798,
+        SKILL_BUTTON_WIDTH: 156,
+        SKILL_BUTTON_HEIGHT: 86,
 
-        BOTTOM_UI_START: 876,
-        DICE_ROW_Y: 884,
-        SLOT_ROW_Y: 1012,
-        BUTTON_Y: 1154,
-        FLOOR_BAR_Y: 1264,
+        BOTTOM_UI_START: 894,
+        DICE_ROW_Y: 904,
+        SLOT_ROW_Y: 1020,
+        BUTTON_Y: 1156,
+        FLOOR_BAR_Y: 1270,
 
-        DICE_SIZE: 92,
-        DICE_GAP: 28,
-        SLOT_WIDTH: 158,
-        SLOT_HEIGHT: 116,
-        SLOT_GAP: 14,
-        BUTTON_WIDTH: 340,
-        BUTTON_HEIGHT: 82,
+        DICE_SIZE: 96,
+        DICE_GAP: 40,
+        SLOT_WIDTH: 160,
+        SLOT_HEIGHT: 120,
+        SLOT_GAP: 12,
+        BUTTON_WIDTH: 350,
+        BUTTON_HEIGHT: 94,
 
         // Class Selection specific
         CLASS_TITLE_Y: 36,
-        CLASS_SHOWCASE_Y: 112,
-        CLASS_SHOWCASE_HEIGHT: 742,
+        CLASS_SHOWCASE_Y: 134,
+        CLASS_SHOWCASE_HEIGHT: 794,
         CLASS_SHOWCASE_WIDTH: 662,
 
-        CLASS_SELECTION_Y: 876,
+        CLASS_SELECTION_Y: 950,
         CLASS_BTN_WIDTH: 154,
-        CLASS_BTN_HEIGHT: 98,
+        CLASS_BTN_HEIGHT: 122,
         CLASS_BTN_GAP: 15,
 
         CLASS_ANIM_BTN_Y: 740,
@@ -60,13 +65,14 @@ export const GameConfig = {
         CLASS_ANIM_BTN_HEIGHT: 50,
         CLASS_ANIM_BTN_GAP: 20,
 
-        CLASS_CONFIRM_Y: 1000
+        CLASS_CONFIRM_Y: 1114
     },
 
     // Four Acts Visual Themes across the 12 Chapters
     ACTS: [
         {
             id: 1,
+            court: 'moon',
             name: '卷壹 · 荒村古卷',
             tint: 'rgba(212, 165, 89, 0.06)',
             borderAccent: '#d8a94f',
@@ -75,6 +81,7 @@ export const GameConfig = {
         },
         {
             id: 2,
+            court: 'jade',
             name: '卷贰 · 幽冥鬼卷',
             tint: 'rgba(46, 204, 170, 0.08)',
             borderAccent: '#48c9b0',
@@ -83,6 +90,7 @@ export const GameConfig = {
         },
         {
             id: 3,
+            court: 'lotus',
             name: '卷叁 · 修罗血卷',
             tint: 'rgba(217, 72, 59, 0.09)',
             borderAccent: '#e05a47',
@@ -91,6 +99,7 @@ export const GameConfig = {
         },
         {
             id: 4,
+            court: 'stars',
             name: '卷肆 · 天机仙卷',
             tint: 'rgba(155, 110, 230, 0.09)',
             borderAccent: '#e6c15c',
@@ -186,16 +195,50 @@ export const GameConfig = {
         GAME_OVER: '魂困画中',
         VICTORY: '破画而出',
         PREDICT_DAMAGE: '预伤',
+        ATTRIBUTES: { baseSpeed: '轻功', baseAttack: '降伏', baseDefense: '护体', baseRange: '射程' },
+        FEEDBACK: {
+            master: ['游戏声音', '静音时保留下面的选择'],
+            music: ['背景音乐', '画卷乐曲与战斗配乐'],
+            effects: ['动作音效', '配骰、走位、出招和提示声'],
+            shake: ['棋盘震动', '重击时轻晃棋盘，按钮保持不动'],
+            haptics: ['手机振动', '配骰与命中时短振，依设备支持']
+        },
+        PRACTICE: {
+            TITLE: '初入画境',
+            EXIT: '退出练习',
+            AGAIN: '再练一次',
+            VICTORY: '初战告捷',
+            NOTICE: '三回合练习 · 固定骰面 · 随时可退',
+            STEPS: ['一  走位避伤', '二  出剑破防', '三  斩妖免伤'],
+            ASSIGN: [
+                ['护体', '护体高过合击才免伤，相等仍损 1 点'],
+                ['降伏', '进射程后，对防 4 的蝎子每剑耗 4 点'],
+                ['轻功', '基础 1 加骰子 1，正好够直走一格']
+            ]
+        },
         // Modal Text
         BETWEEN_LEVEL_TITLE: '画境古祠 · 休整',
         HEAL: '灵葫回春 (满血)',
         UPGRADE: '参悟古碑 (+属性)',
         CHOOSE_CLASS: '择派入画',
         // Upgrade Options
-        UPGRADE_TITLE: '参悟古碑 · 择一永久精进',
+        UPGRADE_TITLE: '参悟古碑 · 本局属性择一提升',
         UPG_SPEED: '轻功 +1',
         UPG_ATK: '降伏 +1',
         UPG_DEF: '护体 +1',
         UPG_RNG: '射程 +1'
     }
 };
+
+export function slotHotKey(type) {
+    return Object.keys(GameConfig.SLOT_KEYS).find(key => GameConfig.SLOT_KEYS[key] === type);
+}
+
+export function actForLevel(level) {
+    const index = Math.floor((Math.max(1, level || 1) - 1) / 3);
+    return GameConfig.ACTS[Math.min(GameConfig.ACTS.length - 1, index)];
+}
+
+export function courtForLevel(level) {
+    return level === 12 ? 'dragon' : actForLevel(level).court;
+}

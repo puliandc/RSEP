@@ -5,6 +5,20 @@
 
 import { GameConfig } from '../GameConfig.js';
 
+// 线性渐变用两个端点，径向渐变用两组圆心和半径。部分设备会在添加色标时才报错。
+export function gradient(ctx, points, stops, fallback = null) {
+    try {
+        const paint = points.length === 4
+            ? ctx.createLinearGradient?.(...points)
+            : ctx.createRadialGradient?.(...points);
+        if (!paint?.addColorStop) return fallback;
+        for (const [at, color] of stops) paint.addColorStop(at, color);
+        return paint;
+    } catch {
+        return fallback;
+    }
+}
+
 /**
  * 像素阶梯切角路径（替代平滑圆角，呈现高对比度画卷木刻像素质感）
  */
@@ -15,19 +29,20 @@ export function tracePixelSteppedPath(ctx, x, y, w, h, cut = 6) {
     const rh = Math.round(h);
     const c = Math.max(2, Math.min(Math.floor(Math.min(rw, rh) / 4), Math.round(cut)));
 
+    const half = Math.round(c / 2);
     ctx.beginPath();
     ctx.moveTo(rx + c, ry);
     ctx.lineTo(rx + rw - c, ry);
-    ctx.lineTo(rx + rw - c, ry + c * 0.5);
-    ctx.lineTo(rx + rw, ry + c * 0.5);
-    ctx.lineTo(rx + rw, ry + rh - c * 0.5);
-    ctx.lineTo(rx + rw - c, ry + rh - c * 0.5);
+    ctx.lineTo(rx + rw - c, ry + half);
+    ctx.lineTo(rx + rw, ry + half);
+    ctx.lineTo(rx + rw, ry + rh - half);
+    ctx.lineTo(rx + rw - c, ry + rh - half);
     ctx.lineTo(rx + rw - c, ry + rh);
     ctx.lineTo(rx + c, ry + rh);
-    ctx.lineTo(rx + c, ry + rh - c * 0.5);
-    ctx.lineTo(rx, ry + rh - c * 0.5);
-    ctx.lineTo(rx, ry + c * 0.5);
-    ctx.lineTo(rx + c, ry + c * 0.5);
+    ctx.lineTo(rx + c, ry + rh - half);
+    ctx.lineTo(rx, ry + rh - half);
+    ctx.lineTo(rx, ry + half);
+    ctx.lineTo(rx + c, ry + half);
     ctx.closePath();
 }
 
@@ -69,9 +84,9 @@ export function drawPixelPlaque(ctx, x, y, w, h, opts = {}) {
     tracePixelSteppedPath(ctx, rx, ry, rw, rh, cut);
     ctx.fill();
 
+    // fill 不清除当前路径，描边直接复用同一圈切角。
     ctx.lineWidth = borderWidth;
     ctx.strokeStyle = border;
-    tracePixelSteppedPath(ctx, rx, ry, rw, rh, cut);
     ctx.stroke();
 
     if (innerBorder && rw > 24 && rh > 24) {
@@ -162,37 +177,19 @@ export function drawCinnabarSeal(ctx, x, y, size, charText, bg = '#b82d20') {
 /**
  * 绘制清晰锐利的像素心形（道行血量格）
  */
+const heartRuns = [[1, 0, 2, 1], [4, 0, 2, 1], [0, 1, 7, 2], [1, 3, 5, 1], [2, 4, 3, 1], [3, 5, 1, 1]];
+
 export function drawPixelHeart(ctx, cx, cy, scale = 3, filled = true, fillColor = '#e55344') {
-    // 7x6 pixel heart matrix
-    const rows = [
-        '0110110',
-        '1111111',
-        '1111111',
-        '0111110',
-        '0011100',
-        '0001000'
-    ];
     const s = Math.max(2, Math.round(scale));
     const startX = Math.round(cx - (7 * s) / 2);
     const startY = Math.round(cy - (6 * s) / 2);
 
     ctx.save();
-    // 1px dark outline shadow
-    ctx.fillStyle = '#140c10';
-    for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < 7; c++) {
-            if (rows[r][c] === '1') {
-                ctx.fillRect(startX + c * s + 1, startY + r * s + 2, s, s);
-            }
-        }
-    }
-
-    ctx.fillStyle = filled ? fillColor : '#3a3242';
-    for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < 7; c++) {
-            if (rows[r][c] === '1') {
-                ctx.fillRect(startX + c * s, startY + r * s, s, s);
-            }
+    // 合并同色连续的像素块，保留原本的 7 × 6 轮廓和投影偏移。
+    for (const shadow of [true, false]) {
+        ctx.fillStyle = shadow ? '#140c10' : filled ? fillColor : '#3a3242';
+        for (const [x, y, w, h] of heartRuns) {
+            ctx.fillRect(startX + x * s + (shadow ? 1 : 0), startY + y * s + (shadow ? 2 : 0), w * s, h * s);
         }
     }
 

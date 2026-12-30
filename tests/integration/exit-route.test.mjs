@@ -31,11 +31,16 @@ describe('approaching a cleared exit', () => {
         expect(system.findPathTo(0, 0, approach)).toBeNull();
     });
 
-    test('requires a payable step on a shortest route and uses the ordinary arrival if affordable', () => {
+    test('uses the shortest route when payable and otherwise only takes a step that strictly reduces the remaining cost', () => {
         Object.assign(state.player, { x: 1, y: 1 });
         state.turn.footworkRemaining = 2;
-        expect(system.findPathTo(0, 0, approach)).toBeNull();
+        expect(system.findPathTo(0, 0)).toBeNull();
+        expect(system.findPathTo(0, 0, approach)).toMatchObject({ cost: 2, x: 0, y: 1 });
         state.turn.footworkRemaining = 3;
         expect(system.findPathTo(0, 0, approach)).toEqual(system.findPathTo(0, 0));
+        state.turn.footworkRemaining = 2;
+        state.walls = [{ x: 0, y: 1 }, { x: 1, y: 0 }];
+        expect(system.getReachableTiles().length).toBeGreaterThan(0);
+        expect(system.findPathTo(0, 0, approach)).toBeNull();
     });
 });

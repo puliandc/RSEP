@@ -1,0 +1,148 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import Main from '../../js/main.js';
+import { GameState } from '../../js/GameState.js';
+import { LevelData } from '../../js/levels/LevelData.js';
+import { newPractice, practiceAllows } from '../../js/Practice.js';
+import { newSchoolTrial } from '../../js/SchoolTrials.js';
+import { TurnSystem } from '../../js/TurnSystem.js';
+import { Renderer } from '../../js/render/Renderer.js';
+import { drawHelpModal } from '../../js/render/ScreenOverlays.js';
+
+// 同一批槽组件跨回合复用，只记录正式画布布局中的文字。
+function scene(showShortcuts = false) {
+    const state = new GameState();
+    const level = LevelData[0];
+    Object.assign(state.player, level.playerStart, {
+        class: 'swordMaster', baseSpeed: 1, baseAttack: 1, baseDefense: 1, baseRange: 2
+    });
+    state.walls = level.walls;
+    state.monsters = level.monsters.map(m => ({ ...m }));
+    state.practice = newPractice(state);
+    const rules = state.turnSystem = new TurnSystem(state);
+    rules.startTurn();
+    state.rollEndTime = 0;
+    rules.update();
+    Main.prototype.updateUiLayout.call({ gameState: state });
+    const { slots, helpModal } = state.ui.layout;
+    const text = [];
+    const ctx = new Proxy({
+        fillText(value, x, y) { text.push({ value, x, y }); }
+    }, { get: (obj, key) => obj[key] ?? (() => {}) });
+    const view = Object.assign(Object.create(Renderer.prototype), { state, ctx, uiComponents: {}, showShortcuts });
+    function readSlots() {
+        text.length = 0;
+        view.drawUI();
+        return Object.fromEntries(Object.entries(slots).map(([key, r]) => [
+            key, text.filter(t => t.x >= r.x && t.x < r.x + r.w && t.y >= r.y && t.y < r.y + r.h)
+                .map(t => t.value).join(' ')
+        ]));
+    }
+    function help() {
+        text.length = 0;
+        drawHelpModal(view, helpModal);
+        return text.map(t => t.value).join('\n');
+    }
+    return { state, rules, readSlots, help };
+}
+
+it.each([false, true])('首轮只有当前目标槽提示放骰，保留试算和真实可用的捷径，键盘 %s', shortcuts => {
+    const { state, rules, readSlots } = scene(shortcuts);
+    const targets = ['goldenBell', 'subjugation', 'footwork'];
+    const details = ['原地损1', '可破防4', '2个落点'];
+    for (const [i, key] of targets.entries()) {
+        const before = readSlots();
+        expect(before[key]).toContain('放骰');
+        expect(before[key].includes('[')).toBe(shortcuts);
+        const die = state.energyDice[i];
+        const held = i === 1 ? 'draggingDiceId' : 'selectedDiceId';
+        state.ui[held] = die.id;
+        const during = readSlots();
+        for (const slot of targets) {
+            expect(practiceAllows(state, 'slot:' + slot)).toBe(slot === key);
+            if (slot !== key) {
+                expect(before[slot]).not.toMatch(/放骰|放这里|\[/);
+                expect(during[slot]).not.toMatch(/放骰|放这里|\[|→/);
+            }
+        }
+        expect(during.range).toContain('固定');
+        expect(during[key]).toContain('放这里');
+        expect(during[key]).toContain('1 → ' + (die.value + 1));
+        expect(during[key]).toContain(details[i]);
+        state.ui[held] = null;
+        expect(rules.assignDieToSlot(die.id, key)).toBe(true);
+    }
+    expect(Object.values(readSlots()).join()).not.toMatch(/放骰|放这里/);
+    rules.setLandingPreview({ x: 0, y: 4 });
+    expect(rules.beginAdventurerPhase()).toBe(true);
+    const action = readSlots();
+    expect(action.footwork).toContain('直2 · 斜3');
+    expect(action.goldenBell).toContain('抵挡合击');
+});
+
+it('后两轮、正式战与门派试招均恢复可用槽的提示', () => {
+    const { state, rules, readSlots } = scene(true);
+    state.ui.selectedDiceId = 'd1';
+    expect(readSlots().goldenBell).toContain('放这里');
+    function checkOpen() {
+        const slots = readSlots();
+        expect(slots.footwork).toContain('放骰 [Q]');
+        expect(slots.subjugation).toContain('放骰 [W]');
+        expect(slots.goldenBell).toContain('放骰 [E]');
+        state.ui.selectedDiceId = 'd1';
+        expect(Object.values(readSlots()).join()).not.toContain('放这里');
+        state.ui.selectedDiceId = null;
+    }
+    for (let round = 2; round <= 3; round++) {
+        rules.startTurn();
+        state.rollEndTime = 0;
+        rules.update();
+        checkOpen();
+    }
+    state.practice = null;
+    state.stats.turnsTaken = 1;
+    checkOpen();
+    state.school = newSchoolTrial('swordMaster');
+    checkOpen();
+});
+
+it('秘典解释首轮锁骰、后两轮求助和练习的胜利条件，回主卷后恢复一般法则', () => {
+    const { state, help } = scene();
+    const practice = help();
+    expect(practice).toMatch(/首轮.*不能撤回/);
+    expect(practice).toMatch(/试配一次.*帮我配骰/);
+    expect(practice).toMatch(/斩.*蝎/);
+    expect(practice).not.toMatch(/一键配骰|点关名|前往阶梯/);
+    state.practice = null;
+    const normal = help();
+    expect(normal).toMatch(/一键配骰.*有备选.*切换/);
+    expect(normal).toContain('点关名');
+    expect(normal).not.toContain('试配一次');
+    state.debug = true;
+    expect(help()).not.toContain('点关名');
+    state.debug = false;
+    state.revisit = { index: 0 };
+    expect(help()).toMatch(/证.*斩.*最后/);
+    expect(help()).not.toContain('前往阶梯');
+});
+
+it('残局和门派试招说明当前能用的指引与胜利条件，不承诺试配或重看关名', () => {
+    const { state, help } = scene();
+    state.practice = null;
+    state.riddle = { kind: 'clear' };
+    expect(help()).toMatch(/提示.*解法/);
+    expect(help()).toMatch(/收剑.*存活/);
+    expect(help()).not.toMatch(/一键配骰|试配|点关名|阶梯/);
+    state.riddle.keepHp = 2;
+    expect(help()).toMatch(/妖袭后至少余 2 点道行.*达标/);
+    state.ui.riddleGuide = {};
+    expect(help()).toContain('停指引');
+    state.ui.riddleGuide = null;
+    state.riddle = null;
+    state.school = newSchoolTrial('swordMaster');
+    expect(help()).toContain('看指引');
+    expect(help()).toMatch(/回合内斩尽/);
+    expect(help()).not.toMatch(/一键配骰|试配|点关名|阶梯/);
+    state.school.guide = true;
+    expect(help()).toContain('自己试');
+});

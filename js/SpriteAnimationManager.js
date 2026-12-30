@@ -1,5 +1,7 @@
-import { createImage, isWeChatGame } from './Platform.js';
-import { GameConfig } from './GameConfig.js';
+import { isWeChatGame } from './Platform.js';
+import { ImageLoader } from './ImageLoader.js';
+import { CLASS_SPRITE_MAP, MONSTER_SPRITE_MAP, spriteManifest } from './AssetManifests.js';
+import { drawSprite, lostImage } from './render/drawAsset.js';
 
 // Default per-frame timing (ms) tuned for turn-based tactical games (4-frame loops)
 const ANIMATION_SPEEDS = {
@@ -8,11 +10,13 @@ const ANIMATION_SPEEDS = {
     attack: 130,
     hit: 110
 };
+const SPRITE_CONCURRENCY = 3;
+const heroes = Object.values(CLASS_SPRITE_MAP);
+const enemies = Object.values(MONSTER_SPRITE_MAP);
 
-const WHITE_KEY = {
-    minBrightness: 240,
-    maxDelta: 12
-};
+function usable(image) {
+    return image && !lostImage(image);
+}
 
 /**
  * SpriteAnimationManager
@@ -22,10 +26,15 @@ const WHITE_KEY = {
  * Uses delta time for frame timing, supporting different animation speeds.
  */
 export class SpriteAnimationManager {
-    constructor(eventBus) {
+    constructor(eventBus, imageLoader = new ImageLoader(eventBus)) {
         this.eventBus = eventBus;
+        this.imageLoader = imageLoader;
         this.animations = new Map();
         this.spriteCache = new Map();
+        this.resources = new Map();
+        this.wanted = new Map();
+        this.waiting = [];
+        this.loading = 0;
         this.isWeChat = isWeChatGame();
         this.lastUpdateTime = Date.now();
     }
@@ -124,126 +133,201 @@ export class SpriteAnimationManager {
         return canvas;
     }
 
-    async loadSpriteManifest(spriteManifest) {
-        let sprites = spriteManifest && typeof spriteManifest === 'object'
-            ? spriteManifest.sprites
-            : null;
-
-        // Support simple manifest format: { name, animations: { idle: [..] } }
-        if (!sprites && spriteManifest && spriteManifest.animations && spriteManifest.name) {
-            const basePath = spriteManifest.basePath || '';
-            const buildPath = (filePath) => {
-                if (!filePath) return filePath;
-                if (!basePath) return filePath;
-                return `${basePath}/${filePath}`;
-            };
-
-            const animations = {};
-            for (const [animName, frames] of Object.entries(spriteManifest.animations)) {
-                const normalizedFrames = [];
-                if (Array.isArray(frames)) {
-                    for (const frame of frames) {
-                        if (typeof frame === 'string') {
-                            normalizedFrames.push({ path: buildPath(frame) });
-                        } else if (frame && typeof frame === 'object') {
-                            const framePath = frame.path || frame.src;
-                            if (framePath) {
-                                normalizedFrames.push({ path: buildPath(framePath) });
-                            }
-                        }
-                    }
+    async loadSpriteManifest(manifest) {
+        // 支持单个清单、清单数组和旧版 { sprites: { ... } }。
+        const sprites = new Map();
+        for (const item of Array.isArray(manifest) ? manifest : [manifest]) {
+            if (item?.name && item.animations) {
+                sprites.set(item.name, item);
+            } else {
+                for (const [id, sprite] of Object.entries(item?.sprites || {})) {
+                    sprites.set(id, sprite);
                 }
-
-                animations[animName] = { frames: normalizedFrames };
-            }
-
-            sprites = {
-                [spriteManifest.name]: {
-                    animations
-                }
-            };
-        }
-
-        sprites = sprites || {};
-        const spriteIds = Object.keys(sprites);
-        const total = spriteIds.length;
-
-        if (this.eventBus) {
-            this.eventBus.emit('SPRITE_LOADING_STARTED', { total });
-        }
-
-        for (const spriteId of spriteIds) {
-            const sprite = sprites[spriteId];
-            const animations = sprite.animations || {};
-            const totalAnimations = Object.keys(animations).length;
-
-            this.spriteCache.set(spriteId, new Map());
-
-            for (const animName of Object.keys(animations)) {
-                const animData = animations[animName];
-                const frames = [];
-
-                for (const frameData of animData.frames) {
-                    const framePath = frameData.path || frameData.src;
-                    try {
-                        const image = await this.loadFrameImage(framePath);
-                        frames.push(image);
-
-                        if (this.eventBus) {
-                            this.eventBus.emit('SPRITE_FRAME_LOADED', {
-                                spriteId,
-                                animationName: animName
-                            });
-                        }
-                    } catch (error) {
-                        console.error(`Failed to load frame ${framePath} for ${spriteId}:${animName}:`, error);
-                    }
-                }
-
-                this.spriteCache.get(spriteId).set(animName, frames);
-
-                if (this.eventBus) {
-                    this.eventBus.emit('SPRITE_ANIMATION_LOADED', {
-                        spriteId,
-                        animationName: animName,
-                        frameCount: frames.length
-                    });
-                }
-            }
-
-            if (this.eventBus) {
-                this.eventBus.emit('SPRITE_LOADED', {
-                    spriteId,
-                    animationCount: totalAnimations
-                });
             }
         }
 
-        if (this.eventBus) {
-            this.eventBus.emit('SPRITE_LOADING_COMPLETE', {
-                loaded: this.spriteCache.size,
-                total
-            });
+        return this.loadBatch(sprites);
+    }
+
+    // 选派可随时划到另一门派，却不会演示受击。图鉴只展示待机，不覆盖底下的战场。
+    prepareSprites({ selected, player, monsters = [], bestiary } = {}) {
+        const sprites = new Map();
+        const add = (type, name, actions) => {
+            if (sprites.has(name)) return;
+            const sprite = spriteManifest(type, name);
+            if (actions) {
+                const { idle, move, attack } = sprite.animations;
+                sprite.animations = actions === 'showcase' ? { idle, move, attack } : { idle };
+            }
+            sprites.set(name, sprite);
+        };
+        if (heroes.includes(player)) add('adventurer', player);
+        for (const id of monsters) if (enemies.includes(id)) add('monster', id);
+        if (heroes.includes(selected)) {
+            add('adventurer', selected, 'showcase');
+            for (const id of heroes) add('adventurer', id, 'showcase');
+        }
+        if (bestiary) for (const id of enemies) add('monster', id, 'idle');
+        this.wanted = sprites;
+        return this.loadBatch(sprites, true);
+    }
+
+    async loadBatch(sprites, managed = false) {
+        this.eventBus?.emit('SPRITE_LOADING_STARTED', { total: sprites.size });
+        const results = await Promise.all(Array.from(sprites, ([id, sprite]) =>
+            this.loadSprite(id, sprite, undefined, managed)));
+        const counts = { total: 0, loaded: 0, partial: 0, failed: 0 };
+        for (const result of results) {
+            if (!result) continue; // 切页取消的请求不算加载失败。
+            const { spriteId, animationCount, status } = result;
+            counts.total++;
+            counts[status]++;
+            this.eventBus?.emit(`SPRITE_${status.toUpperCase()}`, { spriteId, animationCount });
+        }
+        this.eventBus?.emit('SPRITE_LOADING_COMPLETE', { total: counts.total, loaded: counts.loaded });
+        return counts;
+    }
+
+    // 同一管理器的所有批次共用三个动作名额。每个角色的后续动作重新排队。
+    async schedule(load) {
+        if (this.loading < SPRITE_CONCURRENCY) this.loading++;
+        else await new Promise(resolve => this.waiting.push(resolve));
+        try {
+            return await load();
+        } finally {
+            const next = this.waiting.shift();
+            if (next) next();
+            else this.loading--;
         }
     }
 
-    /**
-     * Load a single frame image (platform-aware)
-     * @param {string} src - Image source path
-     * @returns {Promise<Image|Object>} Loaded image
-     */
-    loadFrameImage(src) {
-        return new Promise((resolve, reject) => {
-            const image = createImage();
+    async loadSprite(spriteId, sprite, schedule = load => this.schedule(load), managed = false) {
+        let resource = managed && this.resources.get(spriteId);
+        if (!resource || !resource.managed) {
+            resource = { spriteId, managed, cache: new Map(), actions: new Map() };
+            this.resources.set(spriteId, resource);
+        }
+        const { idle, ...actions } = sprite?.animations || {};
+        const animations = idle === undefined ? actions : { idle, ...actions };
+        let complete = true;
+        let animationCount = 0;
+        for (const [name, data] of Object.entries(animations)) {
+            if (this.resources.get(spriteId) !== resource || (managed && !this.wanted.get(spriteId)?.animations[name])) return;
+            let action = resource.actions.get(name);
+            const frames = Array.isArray(data) ? data : data?.frames;
+            const sources = Array.isArray(frames) ? frames : [];
+            if (!action) {
+                action = { images: Array(sources.length).fill(null) };
+                resource.actions.set(name, action);
+            }
+            const needed = () => this.resources.get(spriteId) === resource && resource.actions.get(name) === action
+                && (!managed || !!this.wanted.get(spriteId)?.animations[name]);
+            if (!action.pending && (!action.published || !action.images.every(usable))) {
+                action.published = false;
+                action.pending = schedule(() => this.loadAction(resource, name, action, sources, sprite.basePath, needed))
+                    .finally(() => { action.pending = null; });
+            }
+            if (action.pending) await action.pending;
+            if (!needed()) return;
+            if (action.images.some(usable)) animationCount++;
+            if (!action.images.length || !action.images.every(usable)) complete = false;
+        }
 
-            image.onload = () => {
-                const processed = this.removeWhiteBackground(image, src);
-                resolve(processed);
-            };
-            image.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+        const { cache } = resource;
+        if (!animationCount) {
+            this.spriteCache.delete(spriteId);
+            return { spriteId, animationCount, status: 'failed' };
+        }
+        if (!cache.get('idle')?.some(usable)) {
+            const backup = [...cache.values()].find(frames => frames.some(usable));
+            if (backup) this.publish(resource, 'idle', [backup.find(usable)], false);
+            complete = false;
+        }
+        return { spriteId, animationCount, status: complete ? 'loaded' : 'partial' };
+    }
 
-            image.src = src;
-        });
+    async loadAction(resource, animationName, action, sources, basePath, needed) {
+        if (!needed()) return;
+        const { spriteId, managed, cache } = resource;
+        const loadFrame = async (frame, index) => {
+            if (usable(action.images[index])) return;
+            action.images[index] = null;
+            const file = typeof frame === 'string' ? frame : frame?.path || frame?.src;
+            if (!file) return;
+            const path = basePath ? `${basePath}/${file}` : file;
+            let image;
+            try {
+                image = await this.loadFrameImage(path, needed);
+            } catch {
+                this.eventBus?.emit('SPRITE_FRAME_ERROR', { spriteId, animationName, path });
+                return;
+            }
+            if (!needed() || !usable(image)) return;
+            action.images[index] = image;
+            this.eventBus?.emit('SPRITE_FRAME_LOADED', { spriteId, animationName });
+            // 第一个可见帧先上屏，其他帧解码完再按清单顺序播放。
+            if (managed && needed() && !cache.get('idle')?.some(usable)) this.publish(resource, 'idle', [image], false);
+        };
+        await Promise.all(sources.map(loadFrame));
+        if (!needed()) return;
+        const valid = action.images.filter(usable);
+        if (valid.length) this.publish(resource, animationName, valid, valid.length === sources.length);
+        action.published = true;
+    }
+
+    publish(resource, animationName, valid, complete) {
+        const { cache, spriteId } = resource;
+        const frames = cache.get(animationName);
+        if (frames) {
+            // 播放中的实体持有该数组。补图不重开动作、不丢回调。
+            frames.splice(0, frames.length, ...valid);
+            for (const anim of this.animations.values()) {
+                if (anim.frames === frames && anim.currentFrameIndex >= frames.length) anim.currentFrameIndex = 0;
+            }
+        } else cache.set(animationName, valid);
+        if (animationName === 'idle') this.spriteCache.set(spriteId, cache);
+        const event = complete ? 'SPRITE_ANIMATION_LOADED' : 'SPRITE_ANIMATION_PARTIAL';
+        this.eventBus?.emit(event, { spriteId, animationName, frameCount: valid.length });
+    }
+
+    hasLostFrames() {
+        for (const [id, sprite] of this.wanted) {
+            const cache = this.spriteCache.get(id);
+            if (cache && Object.keys(sprite.animations).some(name => cache.get(name)?.some(image => !usable(image)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    releaseInactiveSprites() {
+        for (const [id, resource] of this.resources) {
+            const actions = this.wanted.get(id)?.animations;
+            if (!actions) {
+                this.resources.delete(id);
+                this.spriteCache.delete(id);
+                continue;
+            }
+            for (const name of resource.actions.keys()) {
+                if (!actions[name]) {
+                    resource.actions.delete(name);
+                    resource.cache.delete(name);
+                }
+            }
+        }
+        for (const [id, state] of this.animations) {
+            if (!this.wanted.get(state.spriteId)?.animations[state.animationName]) this.animations.delete(id);
+        }
+    }
+
+    async loadFrameImage(src, needed) {
+        const image = await this.imageLoader.loadImage(src, 0, needed);
+        try {
+            return this.removeWhiteBackground(image, src);
+        } catch {
+            // 部分基础库可以创建离屏画布，但不支持读写像素，保留原图。
+            return image;
+        }
     }
 
     getCurrentFrame(entityId, frameX, frameY) {
@@ -284,13 +368,13 @@ export class SpriteAnimationManager {
 
         const spriteCache = this.spriteCache.get(spriteId);
         if (!spriteCache) {
-            console.warn(`Sprite not found: ${spriteId}`);
+            this.animations.delete(entityId);
             return false;
         }
 
         const frames = spriteCache.get(animationName);
         if (!frames || frames.length === 0) {
-            console.warn(`Animation not found: ${spriteId}:${animationName}`);
+            if (this.animations.get(entityId)?.spriteId !== spriteId) this.animations.delete(entityId);
             return false;
         }
 
@@ -302,7 +386,9 @@ export class SpriteAnimationManager {
             spriteId,
             animationName,
             frames,
-            currentFrameIndex: 0,
+            currentFrameIndex: Math.min(options.startFrame || 0, frames.length - 1),
+            frameLimit: options.frameLimit,
+            mirror: !!options.mirror,
             frameStartTime: Date.now(),
             animationSpeed,
             onEnd: onEnd || null,
@@ -326,16 +412,17 @@ export class SpriteAnimationManager {
 
     update() {
         const now = Date.now();
-        const deltaTime = now - this.lastUpdateTime;
         this.lastUpdateTime = now;
 
         for (const [entityId, state] of this.animations.entries()) {
             const elapsed = now - state.frameStartTime;
 
             if (elapsed >= state.animationSpeed) {
-                const totalFrames = state.frames.length;
-
-                state.currentFrameIndex++;
+                const totalFrames = Math.min(state.frameLimit || Infinity, state.frames.length);
+                // 出招按实际耗时推进，低帧率下也要跟同一时钟上的命中特效对齐。
+                const attack = state.animationName === 'attack';
+                const steps = attack ? Math.floor(elapsed / state.animationSpeed) : 1;
+                state.currentFrameIndex += steps;
 
                 if (state.currentFrameIndex >= totalFrames) {
                     if (state.loop) {
@@ -359,7 +446,7 @@ export class SpriteAnimationManager {
                         this.playAnimation(entityId, state.spriteId, 'idle');
                     }
                 } else {
-                    state.frameStartTime = now;
+                    state.frameStartTime = attack ? state.frameStartTime + steps * state.animationSpeed : now;
                 }
             }
         }
@@ -409,35 +496,15 @@ export class SpriteAnimationManager {
      * Clear sprite cache (e.g., on game restart)
      */
     clearSpriteCache() {
+        this.clearAllAnimations();
+        this.wanted.clear();
+        this.resources.clear();
         this.spriteCache.clear();
     }
 
     render(ctx) {
         for (const [entityId, state] of this.animations.entries()) {
-            const spriteCache = this.spriteCache.get(state.spriteId);
-            if (!spriteCache) {
-                continue;
-            }
-
-            const frames = spriteCache.get(state.animationName);
-            if (!frames || frames.length === 0) {
-                continue;
-            }
-
-            const frameIndex = state.currentFrameIndex;
-            if (frameIndex < 0 || frameIndex >= frames.length) {
-                continue;
-            }
-
-            const frame = frames[frameIndex];
-            if (!frame) {
-                continue;
-            }
-
-            const x = state.renderX || 0;
-            const y = state.renderY || 0;
-
-            ctx.drawImage(frame, x, y, 100, 100);
+            drawSprite(ctx, this, entityId, state.renderX || 0, state.renderY || 0, 100);
         }
     }
 }

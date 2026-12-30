@@ -1,6 +1,23 @@
 import Component from '../Component.js';
 import { GameConfig } from '../../GameConfig.js';
-import { tracePixelSteppedPath } from '../utils.js';
+import { gradient, tracePixelSteppedPath } from '../utils.js';
+
+const ivory = [[0, '#fff8e6'], [0.6, '#f7eedc'], [1, '#e5d3ae']];
+const gilded = [[0, '#fff6b3'], [0.56, '#f9db78'], [1, '#e6ab41']];
+
+// 倒推三段自由落体。末段朝上的面就是实际骰值，三颗骰依次停稳，保留原回合计时。
+function tumble(ctx, x, y, remaining, order, value) {
+    const left = remaining - (3 - order) * 24;
+    if (!(left > 0)) return value;
+    const last = left <= 108;
+    const t = last ? left / 108 : left <= 300 ? (left - 108) / 192 : ((left - 300) % 300) / 300;
+    const rise = Math.round((last ? 2 : left <= 300 ? 6 : 14) * 4 * t * (1 - t));
+    const angle = Math.sin(left / 49) * Math.min(0.24, left * 0.00084) * (order === 2 ? -1 : 1);
+    ctx.translate(x, y - rise);
+    ctx.rotate(angle);
+    ctx.translate(-x, -y);
+    return last ? value : (Math.floor((left - 108) / 63) + order * 2) % 6 + 1;
+}
 
 export default class DieComponent extends Component {
     constructor({ x, y, width, height }, value, isDragging = false, isSaved = false, options = {}) {
@@ -18,6 +35,7 @@ export default class DieComponent extends Component {
         this.isSelected = Boolean(options.isSelected);
         this.isRolling = Boolean(options.isRolling);
         this.seedOffset = options.seedOffset || 0;
+        this.rollRemaining = options.rollRemaining;
     }
 
     setValue(value) {
@@ -45,13 +63,7 @@ export default class DieComponent extends Component {
         let displayVal = this.value;
 
         if (this.isRolling && !this.isSaved) {
-            const t = Date.now() / 55 + this.seedOffset * 3.1;
-            const bounceY = -Math.abs(Math.sin(t)) * 14;
-            const tilt = Math.sin(t * 1.7) * 0.18;
-            ctx.translate(tx, ty + bounceY);
-            ctx.rotate(tilt);
-            ctx.translate(-tx, -ty);
-            displayVal = (Math.floor(Date.now() / 65 + this.seedOffset * 2) % 6) + 1;
+            displayVal = tumble(ctx, tx, ty, this.rollRemaining, this.seedOffset, this.value);
         } else if (this.isDragging) {
             ctx.translate(tx, ty - 8);
             ctx.scale(1.16, 1.16);
@@ -73,8 +85,9 @@ export default class DieComponent extends Component {
         tracePixelSteppedPath(ctx, rx, ry + 3, rw, rh, cut);
         ctx.fill();
 
-        // 3. Top ivory/gold face (纯平涂骨白或御剑金骰)
-        ctx.fillStyle = this.isSaved ? '#fae49c' : GameConfig.COLORS.UI_DICE_BG;
+        // 槽位和下轮预告保持纯色。大骰以一条斜光带表现骨质。
+        const face = this.isSaved ? '#fae49c' : GameConfig.COLORS.UI_DICE_BG;
+        ctx.fillStyle = rw >= 64 ? gradient(ctx, [rx, ry, rx + rw, ry + rh], this.isSaved ? gilded : ivory, face) : face;
         tracePixelSteppedPath(ctx, rx, ry, rw, rh - 3, cut);
         ctx.fill();
 
@@ -88,6 +101,9 @@ export default class DieComponent extends Component {
 
         // Inner carved groove on full-size dice
         if (rw >= 64) {
+            ctx.fillStyle = 'rgba(255,255,250,0.8)';
+            ctx.fillRect(rx + cut, ry + 2, rw - 2 * cut, 3);
+            ctx.fillRect(rx + 2, ry + cut, 2, rh - 2 * cut - 2);
             ctx.strokeStyle = this.isSaved ? 'rgba(184, 125, 20, 0.35)' : 'rgba(120, 96, 68, 0.25)';
             ctx.lineWidth = 1;
             ctx.strokeRect(rx + 7, ry + 6, rw - 14, rh - 15);
@@ -145,7 +161,17 @@ export default class DieComponent extends Component {
             ctx.fillStyle = 'rgba(255,255,255,0.5)';
             ctx.fillRect(px, py + 1, s, s);
             ctx.fillStyle = mainColor;
-            ctx.fillRect(px, py, s, s);
+            if (rw < 64) {
+                ctx.fillRect(px, py, s, s);
+                return;
+            }
+            const edge = Math.max(2, Math.round(s * 0.19));
+            ctx.fillRect(px + edge, py, s - 2 * edge, s);
+            ctx.fillRect(px, py + edge, s, s - 2 * edge);
+            ctx.fillStyle = isRed ? '#892219' : '#120f19';
+            ctx.fillRect(px + edge, py, s - 2 * edge, 2);
+            ctx.fillStyle = isRed ? '#e24b30' : '#493540';
+            ctx.fillRect(px + edge, py + s - 2, s - 2 * edge, 2);
         };
 
         if (val === 1) {

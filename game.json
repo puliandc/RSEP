@@ -10,6 +10,30 @@
     {
       "name": "tiles",
       "root": "assets/tiles"
+    },
+    {
+      "name": "atlas",
+      "root": "assets/atlas"
+    },
+    {
+      "name": "tales",
+      "root": "assets/tales"
+    },
+    {
+      "name": "letters",
+      "root": "assets/letters"
+    },
+    {
+      "name": "portraits",
+      "root": "assets/ui/portraits"
+    },
+    {
+      "name": "banners",
+      "root": "assets/ui/banners"
+    },
+    {
+      "name": "chapters",
+      "root": "assets/ui/chapters"
     }
   ]
 }

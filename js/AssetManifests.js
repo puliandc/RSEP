@@ -1,3 +1,16 @@
+export const CLASS_SPRITE_MAP = {
+    swordMaster: 'sword-master',
+    xingtianWarrior: 'xingtian-warrior',
+    maoshanDaoist: 'maoshan-daoist',
+    geomancer: 'geomancer'
+};
+export const MONSTER_SPRITE_MAP = {
+    giantScorpion: 'giant-scorpion',
+    flyingHead: 'flying-head',
+    mandrill: 'mandrill',
+    dragon: 'dragon'
+};
+
 // 八套精灵共用帧文件名。随代码打包，避免在小游戏运行时读取工程 JSON 文件。
 const ANIMATIONS = {
     idle: ['idle_0.png', 'idle_1.png', 'idle_2.png', 'idle_3.png'],

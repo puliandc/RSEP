@@ -1,34 +1,42 @@
+import { canStrikeInRange, inspectionTarget, visibleLanding } from '../Interaction.js';
+import { practiceAllows, practiceHint } from '../Practice.js';
+import { schoolHint } from './SchoolGuide.js';
+import { riddleCue } from './RiddleCue.js';
+import { drawGuideFocus, drawPracticeEnd, drawPracticeFocus, drawSchoolFocus } from './PracticeOverlay.js';
 import { isWeChatGame } from '../Platform.js';
-import { GameConfig } from '../GameConfig.js';
-import { ClassData, getSwordReserveValue } from '../ClassSystem.js';
+import { actForLevel, GameConfig } from '../GameConfig.js';
+import { drawSchoolBook } from './SchoolBook.js';
+import { drawInspection, drawThreatLines } from './ThreatLines.js';
+import { drawSkyFrame } from './SkyFrame.js';
+import { drawArchive, drawRevisitSeal } from './Archive.js';
+import { drawSigils, evidenceTip } from './CaseSigils.js';
+import { isGuide, spareOnRoute } from '../RiddleGoal.js';
+import { drawRiddleHint, drawRiddleMarks, drawRiddleResult, drawRiddleStrip, riddleActionText } from './RiddleUI.js';
+import { drawCourtLights, drawMoonCourt, drawStoneWard, drawSpirit } from './MoonCourt.js';
+import { drawAsset, drawSprite } from './drawAsset.js';
+import { ClassData } from '../ClassSystem.js';
+import { keepWitness } from '../Revisit.js';
+import { availableHits } from '../StrikePreview.js';
+import { drawActionStrip, drawThreatBar, drawTurnSummary, drawSigilTip } from './Tactics.js';
+import { drawLanternPages } from './LanternPages.js';
+import { drawChapterAlbum } from './ChapterAlbum.js';
+import { drawTalisman } from './Talisman.js';
+import { drawClassSelectionScreen } from './ClassSelection.js';
 import HeaderPanel from './ui/HeaderPanel.js';
 import SlotComponent from './ui/SlotComponent.js';
 import DieComponent from './ui/DieComponent.js';
-import ButtonComponent from './ui/ButtonComponent.js';
+import { drawAction } from './ui/ButtonComponent.js';
 import { drawPixelPlaque, drawCinnabarSeal } from './utils.js';
 import {
     drawTitleScreen,
-    drawClassSelectionScreen,
     drawBetweenLevelsModal,
     drawEndGameModal,
     drawHelpModal,
-    drawChapterUnfurlBanner,
-    drawWrappedText
+    drawDialog,
+    drawChapterUnfurlBanner
 } from './ScreenOverlays.js';
 
-const CLASS_SPRITE_MAP = {
-    swordMaster: 'sword-master',
-    xingtianWarrior: 'xingtian-warrior',
-    maoshanDaoist: 'maoshan-daoist',
-    geomancer: 'geomancer'
-};
-
-const MONSTER_SPRITE_MAP = {
-    giantScorpion: 'giant-scorpion',
-    flyingHead: 'flying-head',
-    mandrill: 'mandrill',
-    dragon: 'dragon'
-};
+import { CLASS_SPRITE_MAP, MONSTER_SPRITE_MAP } from '../AssetManifests.js';
 
 export class Renderer {
     constructor(canvas, gameState, dpr, logicalWidth, logicalHeight) {
@@ -43,25 +51,15 @@ export class Renderer {
         this.imageLoader = gameState.imageLoader || null;
 
         const isWeChat = isWeChatGame();
-        // 只有 Main 创建主画布。没有可用 2D 离屏画布时直接画在主画布上。
+        this.webShortcuts = !isWeChat;
+        this.showShortcuts = this.webShortcuts && this.logicalWidth >= 460;
+        // 初次进入棋盘时才按画框尺寸分配缓存。
         this.staticCanvas = null;
-        this.staticCtx = null;
-        try {
-            if (!isWeChat) {
-                this.staticCanvas = document.createElement('canvas');
-            } else if (typeof wx.createOffscreenCanvas === 'function') {
-                this.staticCanvas = wx.createOffscreenCanvas({
-                    type: '2d', width: canvas.width, height: canvas.height
-                });
-            }
-            if (this.staticCanvas) this.staticCtx = this.staticCanvas.getContext('2d');
-        } catch (error) {
-            console.warn('[Renderer] 设备未启用离屏画布，使用主画布绘制');
-        }
+        this.canCache = !isWeChat || typeof wx.createOffscreenCanvas === 'function';
         this.gridDirty = true;
 
-        this.fadeAlpha = 1.0;
-        this.fadeState = 'in';
+        this.fadeAlpha = 0;
+        this.fadeState = 'none';
         this.uiComponents = {};
     }
 
@@ -69,6 +67,7 @@ export class Renderer {
         this.logicalWidth = logicalWidth;
         this.logicalHeight = logicalHeight;
         this.dpr = dpr || 1;
+        this.showShortcuts = this.webShortcuts && logicalWidth >= 460;
         this.gridDirty = true;
     }
 
@@ -83,34 +82,23 @@ export class Renderer {
         const physW = Math.max(1, Math.floor(width * this.dpr));
         const physH = Math.max(1, Math.floor(height * this.dpr));
 
-        const isFullScreenOverlay = (
-            this.state.phase === 'title' ||
-            this.state.phase === 'class_selection'
-        );
+        const phase = this.state.phase;
+        const dialog = this.state.ui?.dialog;
+        const reading = dialog?.kind === 'album' || dialog?.kind === 'readings' || dialog?.kind === 'schoolBook';
+        const isFullScreenOverlay = reading || ['title', 'class_selection', 'archive', 'story'].includes(phase);
+        const riddleEnd = phase === 'riddle_win' || phase === 'riddle_lost';
 
-        if (!isFullScreenOverlay && this.staticCtx) {
-            if (this.staticCanvas.width !== physW || this.staticCanvas.height !== physH) {
-                this.staticCanvas.width = physW;
-                this.staticCanvas.height = physH;
-                this.gridDirty = true;
-            }
-
-            if (this.gridDirty) {
-                this.drawStaticLayer(width, height);
-                this.gridDirty = false;
-            }
-
-            this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-            this._configureCrispContext(this.ctx);
-            this.ctx.clearRect(0, 0, physW, physH);
-            this.ctx.drawImage(this.staticCanvas, 0, 0, physW, physH, 0, 0, physW, physH);
-        } else if (!isFullScreenOverlay) {
-            this.drawStaticLayer(width, height);
-        } else {
-            this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-            this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
-            this.ctx.fillRect(0, 0, physW, physH);
-        }
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        this._configureCrispContext(this.ctx);
+        this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
+        this.ctx.fillRect(0, 0, physW, physH);
+        // 震动只作用在棋盘和棋子。触摸区、预伤文字、按钮保持静止。
+        const remaining = (this.state.ui?.screenShakeUntil || 0) - Date.now();
+        const amplitude = remaining > 0 && this.state.feedback?.shake !== false ? Math.min(6, this.state.ui.screenShakeMag) * Math.min(1, remaining / 130) : 0;
+        const shakeX = Math.round(amplitude * Math.sin(remaining * 0.12));
+        const shakeY = Math.round(amplitude * 0.68 * Math.sin(remaining * 0.16));
+        const ratio = (this.viewport?.scale || 1) * this.dpr;
+        if (!isFullScreenOverlay) this.drawBoard(Math.round(shakeX * ratio), Math.round(shakeY * ratio));
 
         // Apply DPR + Viewport Transform in Logical Space
         this.ctx.save();
@@ -118,34 +106,46 @@ export class Renderer {
         this._configureCrispContext(this.ctx);
 
         if (this.viewport) {
-            let shakeX = 0;
-            let shakeY = 0;
-            if (this.state.ui && this.state.ui.screenShakeUntil > Date.now()) {
-                const mag = this.state.ui.screenShakeMag || 4;
-                shakeX = Math.round((Math.random() * 2 - 1) * mag);
-                shakeY = Math.round((Math.random() * 2 - 1) * mag);
-            }
-            this.ctx.translate(this.viewport.offsetX + shakeX, this.viewport.offsetY + shakeY);
+            drawSkyFrame(this.ctx, this.viewport, this.state, Date.now());
+            this.ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
             this.ctx.scale(this.viewport.scale, this.viewport.scale);
         }
 
+        if (reading) {
+            if (dialog.kind === 'schoolBook') drawSchoolBook(this);
+            else if (dialog.kind === 'readings') drawLanternPages(this);
+            else drawChapterAlbum(this);
+            this.ctx.restore();
+            return;
+        }
+        let clue = null;
         if (!isFullScreenOverlay) {
+            this.ctx.save();
+            this.ctx.translate(shakeX, shakeY);
             this.drawDynamicExitGlow();
-            this.drawReachableTiles();
-            this.drawThreatTelegraphLines();
-            this.drawInspectedMonsterRange();
+            const reachable = this.drawReachableTiles();
+            drawInspection(this, reachable);
+            if (this.state.sigils) {
+                clue = evidenceTip(this.state, reachable);
+                drawSigils(this, clue);
+            }
+            if (reachable) this.drawMoveCosts(reachable);
+            if (this.state.riddle) drawRiddleMarks(this);
             this.drawPlayer();
             this.drawMonsters();
-            this.drawAmbientActParticles();
+            drawThreatLines(this, reachable);
+            drawCourtLights(this.ctx, actForLevel(this.state.levelIndex), this.state.grid);
+            this.ctx.restore();
         }
 
-        this.drawUI();
+        this.drawUI(clue);
 
         if (!isFullScreenOverlay && this.state.animationManager) {
             this.state.animationManager.render(this.ctx);
         }
 
-        const isEndOrBetweenModal = (
+        const finishTime = this.state.practice?.finishedAt ?? this.state.school?.finishedAt;
+        const isEndOrBetweenModal = finishTime != null || riddleEnd || (
             this.state.phase === 'between_levels' ||
             this.state.phase === 'victory' ||
             this.state.phase === 'game_over'
@@ -155,22 +155,30 @@ export class Renderer {
             drawChapterUnfurlBanner(this);
         }
 
-        if (this.state.toastManager && this.state.phase !== 'victory' && this.state.phase !== 'game_over') {
+        if (this.state.toastManager && this.state.school?.finishedAt == null && !riddleEnd && this.state.phase !== 'victory' && this.state.phase !== 'game_over') {
             this.state.toastManager.render(this.ctx);
         }
 
         const layout = this.state.ui && this.state.ui.layout ? this.state.ui.layout : null;
         if (layout) {
-            if (this.state.phase === 'between_levels' && layout.betweenLevels) {
+            if (riddleEnd) {
+                drawRiddleResult(this, layout.endGame);
+            } else if (this.state.phase === 'between_levels' && layout.betweenLevels) {
                 drawBetweenLevelsModal(this, layout.betweenLevels);
             } else if (this.state.phase === 'victory' && layout.endGame) {
                 drawEndGameModal(this, layout.endGame, true);
             } else if (this.state.phase === 'game_over' && layout.endGame) {
                 drawEndGameModal(this, layout.endGame, false);
             }
+            if (finishTime != null && Date.now() - finishTime >= GameConfig.UI.TRAINING_RESULT_MS) {
+                drawPracticeEnd(this);
+            }
             if (this.state.ui && this.state.ui.showHelpModal && layout.helpModal) {
                 drawHelpModal(this, layout.helpModal);
             }
+            if (this.state.ui.dialog?.kind === 'riddleHint') drawRiddleHint(this);
+            else if (this.state.ui.dialog?.kind === 'talisman') drawTalisman(this.ctx, this.state, layout.dialog.talisman);
+            else if (this.state.ui.dialog) drawDialog(this, layout.dialog);
         }
 
         this.ctx.restore();
@@ -182,14 +190,17 @@ export class Renderer {
     }
 
     drawTransition(width, height) {
+        const now = Date.now();
+        const step = Math.max(0, Math.min(80, now - (this.lastFadeFrame ?? now))) / 278;
+        this.lastFadeFrame = now;
         if (this.fadeState === 'in') {
-            this.fadeAlpha -= 0.06;
+            this.fadeAlpha -= step;
             if (this.fadeAlpha <= 0) {
                 this.fadeAlpha = 0;
                 this.fadeState = 'none';
             }
         } else if (this.fadeState === 'out') {
-            this.fadeAlpha += 0.06;
+            this.fadeAlpha += step;
             if (this.fadeAlpha >= 1.0) {
                 this.fadeAlpha = 1.0;
             }
@@ -204,18 +215,58 @@ export class Renderer {
         }
     }
 
-    drawStaticLayer(width, height) {
-        const mainCtx = this.ctx;
-        this.ctx = this.staticCtx || mainCtx;
+    boardRect() {
+        const { GRID_OFFSET_X: ox, GRID_OFFSET_Y: oy, TILE_SIZE: ts } = GameConfig;
+        const { offsetX = 0, offsetY = 0, scale = 1 } = this.viewport || {};
+        // 轴头左右各占 34，阴影向下多 6。取外包矩形，避免裁掉边框。
+        const x = Math.floor((offsetX + (ox - 40) * scale) * this.dpr);
+        const y = Math.floor((offsetY + (oy - 20) * scale) * this.dpr);
+        const right = Math.ceil((offsetX + (ox + this.state.grid.cols * ts + 40) * scale) * this.dpr);
+        const bottom = Math.ceil((offsetY + (oy + this.state.grid.rows * ts + 20) * scale) * this.dpr);
+        return { x, y, width: right - x, height: bottom - y };
+    }
 
-        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        this._configureCrispContext(this.ctx);
+    drawBoard(dx = 0, dy = 0) {
+        if (this.canCache) {
+            const main = this.ctx;
+            try {
+                if (this.gridDirty || !this.staticCanvas) {
+                    this.cacheRect = this.boardRect();
+                    this.buildBoardCache(this.cacheRect);
+                    this.gridDirty = false;
+                }
+                main.drawImage(this.staticCanvas, this.cacheRect.x + dx, this.cacheRect.y + dy);
+                return;
+            } catch {
+                this.canCache = false;
+                this.staticCanvas = null;
+                console.warn('[RSEP] 离屏绘制不可用，直接绘制棋盘');
+            } finally {
+                this.ctx = main;
+            }
+        }
+        this.drawStaticLayer(-dx, -dy);
+    }
 
-        // 玄墨背景填充
+    buildBoardCache({ x, y, width, height }) {
+        if (!this.staticCanvas) {
+            this.staticCanvas = isWeChatGame() ? wx.createOffscreenCanvas({ type: '2d', width, height })
+                : document.createElement('canvas');
+        }
+        const canvas = this.staticCanvas;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        this.ctx = canvas.getContext('2d');
+        this.ctx.setTransform(1, 0, 0, 1, 0, 0);
         this.ctx.fillStyle = GameConfig.COLORS.BACKGROUND;
         this.ctx.fillRect(0, 0, width, height);
+        this.drawStaticLayer(x, y);
+    }
 
+    drawStaticLayer(left, top) {
         this.ctx.save();
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, -left, -top);
+        this._configureCrispContext(this.ctx);
         if (this.viewport) {
             this.ctx.translate(this.viewport.offsetX, this.viewport.offsetY);
             this.ctx.scale(this.viewport.scale, this.viewport.scale);
@@ -227,7 +278,6 @@ export class Renderer {
         this.drawExit();
 
         this.ctx.restore();
-        this.ctx = mainCtx;
     }
 
     drawScrollMountingFrame() {
@@ -235,8 +285,7 @@ export class Renderer {
         const oy = GameConfig.GRID_OFFSET_Y;
         const boardW = this.state.grid.cols * GameConfig.TILE_SIZE;
         const boardH = this.state.grid.rows * GameConfig.TILE_SIZE;
-        const actIdx = Math.min(3, Math.floor((Math.max(1, this.state.levelIndex) - 1) / 3));
-        const act = GameConfig.ACTS[actIdx];
+        const act = actForLevel(this.state.levelIndex);
 
         // 装裱锦绫外衬
         drawPixelPlaque(this.ctx, ox - 14, oy - 10, boardW + 28, boardH + 20, {
@@ -293,11 +342,7 @@ export class Renderer {
                 const spriteSize = ts - 4;
                 const sx = Math.round(cx - spriteSize / 2);
                 const sy = Math.round(cy - spriteSize / 2 - 2);
-                const frame = this.state.spriteAnimationManager.getCurrentFrame('player', sx, sy);
-                if (frame) {
-                    this.ctx.drawImage(frame, sx, sy, spriteSize, spriteSize);
-                    spriteDrawn = true;
-                }
+                spriteDrawn = drawSprite(this.ctx, this.state.spriteAnimationManager, 'player', sx, sy, spriteSize);
             }
         }
 
@@ -319,21 +364,6 @@ export class Renderer {
             this.ctx.fillText(playerText, cx, cy);
         }
 
-        // 角色角标：清晰标注“我”与当前护体盾值
-        const defVal = this.state.turn ? this.state.turn.goldenBellTotal : p.baseDefense;
-        if (defVal > 0 && (this.state.phase === 'adventurer' || this.state.phase === 'monster_move')) {
-            this.ctx.fillStyle = '#182c42';
-            this.ctx.fillRect(cx + 16, cy + 20, 30, 20);
-            this.ctx.strokeStyle = GameConfig.COLORS.DEFENSE;
-            this.ctx.lineWidth = 1;
-            this.ctx.strokeRect(cx + 16, cy + 20, 30, 20);
-
-            this.ctx.fillStyle = '#b3e0ff';
-            this.ctx.font = `bold 12px ${GameConfig.FONTS.NUM}`;
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(`防${defVal}`, cx + 31, cy + 30);
-        }
     }
 
     drawMonsters() {
@@ -342,7 +372,8 @@ export class Renderer {
         const oy = GameConfig.GRID_OFFSET_Y;
 
         this.state.monsters.forEach(m => {
-            if (m.hp <= 0) return;
+            const pending = m.hp <= 0 && this.state.animationManager?.animations.some(a => a.fadingTarget === m);
+            if (m.hp <= 0 && !pending) return;
 
             const posX = (m.visualX !== undefined) ? m.visualX : m.x;
             const posY = (m.visualY !== undefined) ? m.visualY : m.y;
@@ -352,28 +383,24 @@ export class Renderer {
             const cx = Math.round(tileX + ts / 2);
             const cy = Math.round(tileY + ts / 2);
 
-            const isInspected = this.state.ui && this.state.ui.inspectedMonsterId === m.id;
+            const isInspected = inspectionTarget(this.state) === m.id;
             let inRangeAndLos = false;
             let losBlocked = false;
             let actualDmg = 0;
             let isKill = false;
             let isBlocked = false;
 
-            if ((this.state.phase === 'energy' || this.state.phase === 'adventurer') && this.state.turnSystem) {
-                const p = this.state.turnSystem.plannedLanding || this.state.player;
+            if (!pending && !isGuide(this.state.riddle, m) && !spareOnRoute(this.state, m)
+                && (this.state.phase === 'energy' || this.state.phase === 'adventurer') && this.state.turnSystem) {
+                const { plannedLanding, shownStrike } = this.state.turnSystem;
+                const p = shownStrike?.beforeMove ? this.state.player : plannedLanding || this.state.player;
                 const dist = Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y));
                 if (dist <= this.state.turn.range) {
                     if (this.state.turnSystem.hasLineOfSight(p.x, p.y, m.x, m.y)) {
                         inRangeAndLos = true;
-                        const atk = this.state.turn.subjugationRemaining;
-                        const cost = Math.max(0, m.defense);
-                        if (atk < cost && cost > 0) {
-                            isBlocked = true;
-                        } else {
-                            const potential = cost === 0 ? m.hp : Math.floor(atk / cost);
-                            actualDmg = Math.min(potential, m.hp);
-                            isKill = actualDmg >= m.hp;
-                        }
+                        actualDmg = availableHits(this.state, m, p);
+                        isBlocked = !actualDmg;
+                        isKill = actualDmg >= m.hp;
                     } else {
                         losBlocked = true;
                     }
@@ -388,9 +415,10 @@ export class Renderer {
                     : `rgba(247, 202, 89, ${pulse * 0.24})`;
                 this.ctx.fillRect(tileX + 4, tileY + 4, ts - 8, ts - 8);
 
-                this.ctx.strokeStyle = isKill ? '#ff5242' : GameConfig.COLORS.ACTIVE;
-                this.ctx.lineWidth = 3;
-                const b = 16;
+                const locked = this.state.ui?.strikeOnArrival?.monster === m;
+                this.ctx.strokeStyle = locked ? '#fff1be' : isKill ? '#ff5242' : GameConfig.COLORS.ACTIVE;
+                this.ctx.lineWidth = locked ? 6 : 3;
+                const b = locked ? 29 : 16;
                 this.ctx.beginPath();
                 this.ctx.moveTo(tileX + 4, tileY + 4 + b); this.ctx.lineTo(tileX + 4, tileY + 4); this.ctx.lineTo(tileX + 4 + b, tileY + 4);
                 this.ctx.moveTo(tileX + ts - 4 - b, tileY + 4); this.ctx.lineTo(tileX + ts - 4, tileY + 4); this.ctx.lineTo(tileX + ts - 4, tileY + 4 + b);
@@ -411,15 +439,11 @@ export class Renderer {
                     const spriteSize = ts - 6;
                     const sx = Math.round(cx - spriteSize / 2);
                     const sy = Math.round(cy - spriteSize / 2 - 2);
-                    const frame = this.state.spriteAnimationManager.getCurrentFrame(m.id, sx, sy);
-                    if (frame) {
-                        this.ctx.drawImage(frame, sx, sy, spriteSize, spriteSize);
-                        spriteDrawn = true;
-                    }
+                    spriteDrawn = drawSprite(this.ctx, this.state.spriteAnimationManager, m.id, sx, sy, spriteSize);
                 }
             }
 
-            if (!spriteDrawn) {
+            if (!spriteDrawn && !drawSpirit(this, m.type, cx, cy + 2)) {
                 this.ctx.fillStyle = '#2d1c2e';
                 this.ctx.fillRect(cx - 34, cy - 34, 68, 68);
                 this.ctx.strokeStyle = GameConfig.COLORS.ATTACK;
@@ -432,81 +456,69 @@ export class Renderer {
                 this.ctx.fillText(m.name ? m.name[0] : '妖', cx, cy);
             }
 
-            // 顶部左右清晰像素数值角标：左【攻】右【防（破甲消耗）】
-            // 左上：攻击力
-            this.ctx.fillStyle = '#381214';
-            this.ctx.fillRect(tileX + 4, tileY + 4, 34, 20);
-            this.ctx.strokeStyle = GameConfig.COLORS.ATTACK;
-            this.ctx.lineWidth = 1;
-            this.ctx.strokeRect(tileX + 4, tileY + 4, 34, 20);
-            this.ctx.fillStyle = '#ff9e94';
-            this.ctx.font = `bold 12px ${GameConfig.FONTS.NUM}`;
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(`攻${m.attack}`, tileX + 21, tileY + 14);
-
-            // 右上：防御力（每次造成1伤需消耗的攻击点）
-            this.ctx.fillStyle = '#12263a';
-            this.ctx.fillRect(tileX + ts - 38, tileY + 4, 34, 20);
-            this.ctx.strokeStyle = GameConfig.COLORS.DEFENSE;
-            this.ctx.lineWidth = 1;
-            this.ctx.strokeRect(tileX + ts - 38, tileY + 4, 34, 20);
-            this.ctx.fillStyle = '#9fd4ff';
-            this.ctx.fillText(`防${m.defense}`, tileX + ts - 21, tileY + 14);
-
-            // 底部：像素血条 + 血量数字
-            const barW = ts - 16;
-            const barH = 11;
-            const barX = tileX + 8;
-            const barY = tileY + ts - 15;
-            const hpRatio = Math.max(0, Math.min(1, m.hp / (m.maxHp || m.hp || 1)));
-
-            this.ctx.fillStyle = '#140f18';
-            this.ctx.fillRect(barX, barY, barW, barH);
-            this.ctx.fillStyle = hpRatio > 0.5 ? '#38c97a' : (hpRatio > 0.25 ? '#f5b041' : '#e55344');
-            this.ctx.fillRect(barX + 1, barY + 1, Math.round((barW - 2) * hpRatio), barH - 2);
-            this.ctx.strokeStyle = '#4e4459';
-            this.ctx.lineWidth = 1;
-            this.ctx.strokeRect(barX, barY, barW, barH);
-
-            this.ctx.fillStyle = '#ffffff';
-            this.ctx.font = `bold 10px ${GameConfig.FONTS.NUM}`;
-            this.ctx.fillText(`${m.hp}/${m.maxHp}`, cx, barY + 6);
-
-            // 破阵阶段斩杀/伤害预判印记
-            if (inRangeAndLos) {
-                if (isKill) {
-                    drawCinnabarSeal(this.ctx, cx - 17, cy - 17, 34, '斩', '#c93b2b');
-                } else if (actualDmg > 0) {
-                    this.ctx.fillStyle = 'rgba(20, 15, 24, 0.88)';
-                    this.ctx.fillRect(cx - 22, cy - 14, 44, 26);
-                    this.ctx.strokeStyle = GameConfig.COLORS.ACTIVE;
-                    this.ctx.lineWidth = 2;
-                    this.ctx.strokeRect(cx - 22, cy - 14, 44, 26);
-                    this.ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-                    this.ctx.font = `bold 16px ${GameConfig.FONTS.NUM}`;
-                    this.ctx.fillText(`-${actualDmg}血`, cx, cy);
-                } else if (isBlocked) {
-                    this.ctx.fillStyle = 'rgba(18, 15, 24, 0.82)';
-                    this.ctx.fillRect(cx - 26, cy - 12, 52, 22);
-                    this.ctx.fillStyle = '#b0a8ba';
-                    this.ctx.font = `bold 12px ${GameConfig.FONTS.UI}`;
-                    this.ctx.fillText(`需${m.defense}降伏`, cx, cy - 1);
-                }
-            } else if (losBlocked) {
-                this.ctx.fillStyle = 'rgba(18, 15, 24, 0.84)';
-                this.ctx.fillRect(cx - 28, cy - 11, 56, 20);
-                this.ctx.strokeStyle = '#6c637a';
-                this.ctx.lineWidth = 1;
-                this.ctx.strokeRect(cx - 28, cy - 11, 56, 20);
-                this.ctx.fillStyle = '#b8b0c4';
-                this.ctx.font = `bold 11px ${GameConfig.FONTS.UI}`;
-                this.ctx.fillText('石壁遮挡', cx, cy - 1);
-            }
+            if (!pending) this.drawMonsterStatus(m, tileX, tileY, actualDmg, isKill, isBlocked, losBlocked);
         });
     }
 
-    drawGrid() {
+    drawMonsterStatus(monster, x, y, damage, kill, blocked, occluded) {
+        const ctx = this.ctx;
+        const max = monster.maxHp || monster.hp;
+        const hp = monster.hp;
+        ctx.save();
+        // 血条一段就是一剑。数字和防御值分开摆放，避免盖住怪物的脸和手势目标。
+        ctx.fillStyle = '#100e19';
+        ctx.fillRect(x + 5, y + 81, 90, 15);
+        const unit = 86 / max;
+        for (let i = 0; i < max; i++) {
+            ctx.fillStyle = i < hp ? (hp === 1 ? '#ff8064' : '#74eeb3') : '#514453';
+            ctx.fillRect(x + 8 + Math.round(i * unit), y + 84, Math.round(unit) - 2, 9);
+        }
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#171220';
+        ctx.fillRect(x + 5, y + 5, 28, 28);
+        ctx.fillStyle = hp === 1 ? '#ff9279' : '#fff5d6';
+        ctx.font = `bold 25px ${GameConfig.FONTS.NUM}`;
+        ctx.fillText(String(hp), x + 19, y + 20);
+        const cue = this.state.turnSystem?.shownStrike;
+        const marked = cue?.monster.id === monster.id;
+        const approach = marked && this.state.phase === 'adventurer' && this.state.selectedTile;
+        const landing = approach || this.state.turnSystem?.plannedLanding;
+        const spare = spareOnRoute(this.state, monster);
+        if (spare || isGuide(this.state.riddle, monster) || (hp === 1 && keepWitness(this.state, monster, landing))) {
+            ctx.fillStyle = spare ? '#89efdb' : '#faf6ed';
+            ctx.fillRect(x + 50, y + 5, 45, 30);
+            ctx.fillStyle = '#1b2639';
+            ctx.font = `bold 25px ${GameConfig.FONTS.UI}`;
+            ctx.fillText(spare ? '可留' : '留', x + 72, y + 20, 42);
+            ctx.restore();
+            return;
+        }
+        if (marked && cue.stop && damage > cue.hits) {
+            damage = cue.hits;
+            kill = false;
+        }
+        const ready = damage > 0;
+        const badge = marked && cue.beforeMove ? '先攻'
+            : approach ? (cue.tier === 2 ? '走斩' : '走攻')
+            : ready ? (kill && hp === 1 ? '斩' : `×${damage}`) : occluded ? '挡' : `防${monster.defense}`;
+        if (marked) {
+            ctx.strokeStyle = '#291513';
+            ctx.lineWidth = 9;
+            ctx.strokeRect(x + 4, y + 4, 92, 92);
+            ctx.strokeStyle = '#ffe589';
+            ctx.lineWidth = 5;
+            ctx.strokeRect(x + 4, y + 4, 92, 92);
+        }
+        ctx.fillStyle = marked ? '#ffe589' : ready ? '#a82316' : '#15253a';
+        ctx.fillRect(x + 50, y + 5, 45, 29);
+        ctx.fillStyle = marked ? '#491b17' : ready ? '#fff3bd' : blocked ? '#ffbf8a' : '#bce0ff';
+        ctx.font = `bold 22px ${GameConfig.FONTS.UI}`;
+        ctx.fillText(badge, x + 72, y + 20, 41);
+        ctx.restore();
+    }
+
+    drawFloorTiles() {
         const { rows, cols } = this.state.grid;
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
@@ -521,10 +533,7 @@ export class Renderer {
 
                 if (tileIndex !== undefined && this.imageLoader) {
                     const image = this.imageLoader.getImage(tileIndex, 'floor');
-                    if (image) {
-                        this.ctx.drawImage(image, drawX, drawY, ts, ts);
-                        drawn = true;
-                    }
+                    drawn = drawAsset(this.ctx, image, drawX, drawY, ts, ts);
                 }
 
                 if (!drawn) {
@@ -534,17 +543,26 @@ export class Renderer {
             }
         }
 
+    }
+
+    drawGrid() {
+        const { rows, cols } = this.state.grid;
+        const { TILE_SIZE: ts, GRID_OFFSET_X: ox, GRID_OFFSET_Y: oy } = GameConfig;
+        const local = this.state.archive && this.imageLoader?.getSingleImage('ground');
+        const ground = (local && local.region === this.state.archive.region && drawMoonCourt(this.ctx, local.image, this.state.grid))
+            || drawMoonCourt(this.ctx, this.imageLoader?.getSingleImage('moonCourt'), this.state.grid);
+        if (!ground) this.drawFloorTiles();
+
         // 章节环境墨韵滤镜 (Act I-IV 色调气氛)
-        const actIdx = Math.min(3, Math.floor((Math.max(1, this.state.levelIndex) - 1) / 3));
-        const act = GameConfig.ACTS[actIdx];
+        const act = actForLevel(this.state.levelIndex);
         if (act && act.tint) {
             this.ctx.fillStyle = act.tint;
             this.ctx.fillRect(ox, oy, cols * ts, rows * ts);
         }
 
         // 棋盘格经纬线
-        this.ctx.strokeStyle = GameConfig.COLORS.GRID_LINE;
-        this.ctx.lineWidth = 1;
+        this.ctx.strokeStyle = ground ? 'rgba(223, 205, 161, 0.54)' : GameConfig.COLORS.GRID_LINE;
+        this.ctx.lineWidth = ground ? 2 : 1;
         this.ctx.beginPath();
         for (let c = 0; c <= cols; c++) {
             const x = ox + c * ts;
@@ -559,7 +577,7 @@ export class Renderer {
         this.ctx.stroke();
 
         // 围棋星位阵眼点
-        this.ctx.fillStyle = 'rgba(58, 38, 18, 0.55)';
+        this.ctx.fillStyle = ground ? '#d8bb80' : 'rgba(58, 38, 18, 0.55)';
         const starPoints = [[1, 1], [5, 1], [3, 3], [1, 5], [5, 5]];
         for (const [sc, sr] of starPoints) {
             if (sc <= cols && sr <= rows) {
@@ -578,11 +596,10 @@ export class Renderer {
         const drawX = Math.round(ox + x * ts);
         const drawY = Math.round(oy + y * ts);
 
-        const exitImage = this.imageLoader ? this.imageLoader.getSingleImage('exit') : null;
-        if (exitImage) {
-            this.ctx.drawImage(exitImage, drawX, drawY, ts, ts);
-            return;
-        }
+        const wards = this.imageLoader?.getSingleImage('stoneWards');
+        if (wards && drawStoneWard(this.ctx, wards, 3, drawX, drawY)) return;
+        const exitImage = this.imageLoader?.getSingleImage('exit');
+        if (drawAsset(this.ctx, exitImage, drawX, drawY, ts, ts)) return;
 
         this.ctx.fillStyle = '#2d2214';
         this.ctx.fillRect(drawX, drawY, ts, ts);
@@ -609,7 +626,7 @@ export class Renderer {
             this.ctx.save();
             this.ctx.fillStyle = 'rgba(18, 12, 20, 0.36)';
             this.ctx.fillRect(rx + 4, ry + 4, ts - 8, ts - 8);
-            drawCinnabarSeal(this.ctx, rx + ts - 30, ry + 6, 24, '封', '#7d2620');
+            drawCinnabarSeal(this.ctx, rx + ts - 40, ry + 5, 35, '封', '#a12c25');
             this.ctx.restore();
         } else {
             // 群妖尽灭：金光引路！
@@ -622,15 +639,15 @@ export class Renderer {
             this.ctx.fillRect(rx + 4, ry + 4, ts - 8, ts - 8);
 
             this.ctx.fillStyle = '#18120a';
-            this.ctx.fillRect(rx + 14, ry + 6, ts - 28, 22);
+            this.ctx.fillRect(rx + 8, ry + 6, ts - 16, 32);
             this.ctx.strokeStyle = GameConfig.COLORS.ACTIVE;
             this.ctx.lineWidth = 1;
-            this.ctx.strokeRect(rx + 14, ry + 6, ts - 28, 22);
+            this.ctx.strokeRect(rx + 8, ry + 6, ts - 16, 32);
             this.ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-            this.ctx.font = `bold 13px ${GameConfig.FONTS.UI}`;
+            this.ctx.font = `bold 23px ${GameConfig.FONTS.UI}`;
             this.ctx.textAlign = 'center';
             this.ctx.textBaseline = 'middle';
-            this.ctx.fillText('出口已开', rx + ts / 2, ry + 17);
+            this.ctx.fillText('阶梯', rx + ts / 2, ry + 22);
             this.ctx.restore();
         }
     }
@@ -640,9 +657,14 @@ export class Renderer {
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        this.state.walls.forEach(w => {
+        const wards = this.imageLoader?.getSingleImage('stoneWards');
+        this.state.walls.forEach((w, i) => {
             const drawX = Math.round(ox + w.x * ts);
             const drawY = Math.round(oy + w.y * ts);
+            if (wards) {
+                const quadrant = (i + Math.max(0, this.state.levelIndex - 1)) % 3;
+                if (drawStoneWard(this.ctx, wards, quadrant, drawX, drawY)) return;
+            }
             let drawn = false;
 
             if (this.imageLoader) {
@@ -653,21 +675,13 @@ export class Renderer {
                         const iw = image.width || ts;
                         const ih = image.height || ts;
                         const crop = (iw >= 32 && ih >= 32) ? 4 : 0;
-                        this.ctx.drawImage(
-                            image,
-                            crop,
-                            crop,
-                            iw - crop * 2,
-                            ih - crop * 2,
-                            drawX + 2,
-                            drawY + 2,
-                            ts - 4,
-                            ts - 4
-                        );
-                        this.ctx.strokeStyle = 'rgba(28, 20, 14, 0.72)';
-                        this.ctx.lineWidth = 2;
-                        this.ctx.strokeRect(drawX + 2, drawY + 2, ts - 4, ts - 4);
-                        drawn = true;
+                        drawn = drawAsset(this.ctx, image, crop, crop, iw - crop * 2, ih - crop * 2,
+                            drawX + 2, drawY + 2, ts - 4, ts - 4);
+                        if (drawn) {
+                            this.ctx.strokeStyle = 'rgba(28, 20, 14, 0.72)';
+                            this.ctx.lineWidth = 2;
+                            this.ctx.strokeRect(drawX + 2, drawY + 2, ts - 4, ts - 4);
+                        }
                     }
                 }
             }
@@ -684,10 +698,14 @@ export class Renderer {
         });
     }
 
-    drawUI() {
+    drawUI(clue) {
         const layout = this.state.ui && this.state.ui.layout ? this.state.ui.layout : null;
         if (!layout) return;
 
+        if (this.state.phase === 'archive' || this.state.phase === 'story') {
+            drawArchive(this, layout.archive);
+            return;
+        }
         if (this.state.phase === 'title' && layout.titleScreen) {
             drawTitleScreen(this, layout.titleScreen);
             return;
@@ -699,7 +717,7 @@ export class Renderer {
         }
 
         // 1. Header Panel
-        const isBoss = (this.state.levelIndex % 4 === 0);
+        const isBoss = this.state.isBoss ?? (this.state.levelIndex % 4 === 0);
         if (!this.uiComponents.headerPanel) {
             this.uiComponents.headerPanel = new HeaderPanel(
                 {
@@ -729,6 +747,10 @@ export class Renderer {
             this.uiComponents.headerPanel.phase = this.state.phase;
             this.uiComponents.headerPanel.isBoss = isBoss;
         }
+        this.uiComponents.headerPanel.practiceRound = this.state.practice ? this.state.stats.turnsTaken : 0;
+        this.uiComponents.headerPanel.school = this.state.school;
+        this.uiComponents.headerPanel.riddle = this.state.riddle;
+        this.uiComponents.headerPanel.caseId = this.state.caseId;
         this.uiComponents.headerPanel.draw(this.ctx);
 
         // Top-right quick utility buttons ([音][典][归])
@@ -736,24 +758,36 @@ export class Renderer {
             this.drawTopUtilityButtons(layout.topButtons);
         }
 
+        if (this.state.revisit?.wonAt != null) {
+            drawRevisitSeal(this);
+            return;
+        }
+
         // 2. Tactical Threat & Phase Hint Bar
         if (layout.threatBar) {
-            this.drawThreatAndHintBar(layout.threatBar);
+            drawThreatBar(this, layout.threatBar);
         }
+
+        const next = this.state.school ? schoolHint(this.state) : practiceHint(this.state, this.showShortcuts);
+        const cue = this.state.ui.riddleGuide && riddleCue(this.state);
 
         // 3. Skill Seal Button + Tactical Inspector / Auto-Assign Strip
         if (layout.skillButton) {
-            this.drawSkillAndInspectorStrip(layout.skillButton, layout.autoAssignBtn);
+            if (this.state.riddle) drawRiddleStrip(this, layout, cue);
+            else drawActionStrip(this, layout, next || clue);
         }
 
         // 4. Dice Tray Backdrop & Unassigned / Ghost Recall Dice
         if (layout.diceArea) {
-            this.drawDiceTray(layout);
+            this.drawDiceTray(layout, this.state.school ? next : cue);
         }
 
         // 5. Four Attribute Slots (轻功 · 降伏 · 护体 · 射程)
         const slotTypes = ['footwork', 'subjugation', 'goldenBell', 'range'];
-        const hasSelectedOrDraggingDie = Boolean(this.state.ui.selectedDiceId || this.state.ui.draggingDiceId);
+        const held = this.state.turnSystem?.diePreview;
+        const target = this.state.ui.hoveredSlot;
+        const guided = (this.state.practice && this.state.stats.turnsTaken === 1)
+            || (this.state.school?.guide && next?.target?.startsWith('slot:'));
 
         slotTypes.forEach(key => {
             const rect = layout.slots[key];
@@ -787,13 +821,12 @@ export class Renderer {
             });
 
             const canAccept = this.state.turnSystem
-                ? this.state.turnSystem.classSystem.canAssignTo(key)
+                ? this.state.turnSystem.canAssignTo(key)
                 : (key !== 'range');
 
-            const isHighlighted = this.state.phase === 'energy' && canAccept && (
-                (this.state.ui.hoveredSlot === key) ||
-                (hasSelectedOrDraggingDie && assignedCount === 0)
-            );
+            const hint = guided ? next?.target === 'slot:' + key : !target || target === key;
+            const preview = hint ? held?.slots[key] : null;
+            const isHighlighted = Boolean(preview && (target || !assignedCount || guided));
 
             if (!this.uiComponents[key]) {
                 this.uiComponents[key] = new SlotComponent({
@@ -805,8 +838,10 @@ export class Renderer {
                     current,
                     max,
                     baseValue: baseVal,
+                    turnBonus: this.state.turnBonus,
                     assignedCount,
                     phase: this.state.phase,
+                    showShortcuts: this.showShortcuts,
                     canAcceptDie: canAccept,
                     isHighlighted
                 });
@@ -815,20 +850,23 @@ export class Renderer {
                 this.uiComponents[key].y = rect.y;
                 this.uiComponents[key].width = rect.w;
                 this.uiComponents[key].height = rect.h;
+                this.uiComponents[key].showShortcuts = this.showShortcuts;
                 this.uiComponents[key].updateValues(current, max, assignedCount, this.state.phase, current, {
                     baseValue: baseVal,
+                    turnBonus: this.state.turnBonus,
                     canAcceptDie: canAccept,
                     isHighlighted
                 });
             }
-            this.uiComponents[key].draw(this.ctx);
+            this.uiComponents[key].draw(this.ctx, preview, this.state.player.hp, next?.practiceSlot);
+            if (preview) return;
 
             // Draw mini assigned die inside bottom-left of slot
             this.state.energyDice.forEach(die => {
-                if (die.assignedTo === key && this.state.ui.draggingDiceId !== die.id) {
-                    const dSize = 48;
+                if (this.state.phase !== 'adventurer' && die.assignedTo === key && this.state.ui.draggingDiceId !== die.id) {
+                    const dSize = 52;
                     const dx = rect.x + 10;
-                    const dy = rect.y + rect.h - dSize - 10;
+                    const dy = rect.y + rect.h - dSize - 16;
                     const dieComp = new DieComponent(
                         { x: dx, y: dy, width: dSize, height: dSize },
                         die.value,
@@ -845,8 +883,9 @@ export class Renderer {
         const button = layout.primaryButton;
         const unassignedCount = this.state.energyDice.filter(d => !d.assignedTo).length;
         const canBegin = this.state.phase === 'energy' && this.state.energyDice.length > 0 && unassignedCount === 0;
-        const canEnd = this.state.phase === 'adventurer';
-        const buttonEnabled = canBegin || canEnd;
+        const canEnd = this.state.phase === 'adventurer' && !this.state.player.isMoving;
+        const buttonEnabled = (canBegin && practiceAllows(this.state, 'begin')) ||
+            (canEnd && practiceAllows(this.state, 'end'));
 
         let buttonText = GameConfig.TEXT.BEGIN;
         let subText = '';
@@ -854,42 +893,75 @@ export class Renderer {
             buttonText = '气运流转中…';
         } else if (this.state.phase === 'energy') {
             buttonText = GameConfig.TEXT.BEGIN;
-            subText = canBegin ? '按 [空格] 或点击正式破阵' : `尚有 ${unassignedCount} 枚气运骰待置入槽位`;
+            if (!canBegin) subText = `还有 ${unassignedCount} 颗骰子待分配`;
+            else if (this.state.turnSystem?.shownStrike?.retreat) {
+                const cue = this.state.turnSystem.shownStrike;
+                subText = cue.retreat.halfRetreat ? `进攻后退一步 · 仍损${cue.afterLoss}`
+                    : cue.tile.cost ? '走金框，出剑，再撤步' : '先斩妖，再点金框撤步';
+            } else if (this.state.turnSystem?.shownStrike?.beforeMove) subText = '拔剑后先攻，再撤步';
+            else subText = this.state.turnSystem?.plannedLanding ? '先锁定，再点格移动' : '锁定配骰，开始行动';
+        } else if (this.state.phase === 'adventurer' && this.state.player.isMoving) {
+            buttonText = this.state.ui.strikeOnArrival ? '落地出剑' : '行进中…';
         } else if (this.state.phase === 'adventurer') {
             buttonText = GameConfig.TEXT.END_TURN;
             const attacksPossible = this.state.turnSystem
-                ? this.state.turnSystem.getMonstersInRange().some(m => this.state.turn.subjugationRemaining >= m.defense)
+                ? this.state.turnSystem.getMonstersInRange().some(m => canStrikeInRange(this.state, m))
                 : false;
-            subText = attacksPossible ? '✦ 尚有可斩击目标！确认结束？' : '按 [空格] 结束行动并迎击妖袭';
+            const loss = this.state.threatPreview.predictedDamage;
+            if (this.state.lastSchoolTurn) subText = '末轮 · 收剑即败';
+            else if (this.state.riddle) subText = riddleActionText(this.state);
+            else if (loss >= this.state.player.hp) subText = '原地收剑会倒下';
+            else if (this.state.selectedTile?.halfRetreat) subText = `原地损${loss} · 撤步留退路`;
+            else if (this.state.selectedTile?.withdraw && loss) subText = `原地损${loss} · 可先撤步`;
+            else if (this.state.turnSystem?.holdStrike) subText = '保留降伏，触发地印';
+            else if (attacksPossible) subText = '仍有目标可以出招';
+            else subText = loss ? `原地将损 ${loss} 点道行` : '原地收剑免伤';
         } else if (this.state.phase === 'monster_move') {
             buttonText = '群妖行动中…';
         }
 
-        if (!this.uiComponents.primaryButton) {
-            this.uiComponents.primaryButton = new ButtonComponent({
-                x: button.x,
-                y: button.y,
-                width: button.w,
-                height: button.h,
-                label: buttonText,
-                subLabel: subText,
-                enabled: buttonEnabled,
-                primary: true,
-                variant: this.state.phase === 'adventurer' ? 'cinnabar' : null,
-                fontSize: 28
-            });
-        } else {
-            this.uiComponents.primaryButton.x = button.x;
-            this.uiComponents.primaryButton.y = button.y;
-            this.uiComponents.primaryButton.setLabel(buttonText);
-            this.uiComponents.primaryButton.setSubLabel(subText);
-            this.uiComponents.primaryButton.setEnabled(buttonEnabled);
-            this.uiComponents.primaryButton.variant = this.state.phase === 'adventurer' ? 'cinnabar' : null;
+        if (this.state.school?.finishedAt != null || this.state.practice?.finishedAt != null) {
+            buttonText = this.state.phase === 'school_lost' ? '再试一回' : '斩妖成功';
+            subText = '';
+        } else if (next?.target === 'preview') {
+            subText = this.state.turnSystem.plannedLanding ? '再点同格可取消' : '先选一个免伤格';
+        } else if (this.state.practice && !buttonEnabled && next?.target) {
+            subText = next.target.startsWith('tile:') ? '先点金框格' : '跟随金框练习';
         }
-        this.uiComponents.primaryButton.draw(this.ctx);
+        const { travelling, canTravel, onStairs, enteringStairs, player } = this.state;
+        if (enteringStairs) {
+            buttonText = '正踏入阶梯';
+            subText = '抵达后自动过层';
+        } else if (travelling) {
+            buttonText = '停下';
+            subText = player.isMoving ? '走完这段路就停' : '自动赶路中';
+        } else if (canTravel && !player.isMoving) {
+            drawAction(this.ctx, layout.rerollBtn, this.state.phase === 'energy' ? '手动拔剑' : '手动收剑', {
+                primary: false, enabled: buttonEnabled, fontSize: 26
+            });
+            buttonText = onStairs ? '踏入阶梯' : '前往阶梯';
+            subText = onStairs ? '无需额外轻功' : '自动配骰 · 计入回合';
+        }
+        drawAction(this.ctx, button, buttonText, {
+            subLabel: subText, enabled: !enteringStairs && (travelling || (canTravel && !player.isMoving) || buttonEnabled), fontSize: 36, subFontSize: 28,
+            variant: this.state.phase === 'adventurer' ? 'cinnabar' : null
+        });
+        if (this.state.canRetryBarrier) {
+            drawAction(this.ctx, layout.rerollBtn, '重试本层', {
+                subLabel: '免费', primary: false, fontSize: 30, subFontSize: 27
+            });
+        } else if (this.state.canReroll) {
+            drawAction(this.ctx, layout.rerollBtn, this.state.debug ? '模拟重投' : '广告重投', {
+                subLabel: '先看条件', primary: false, fontSize: 30, subFontSize: 27
+            });
+        }
 
         // 7. 12-Chapter Scroll Progress Beads
-        this.drawFloorProgressBeads();
+        if (this.state.school) drawSchoolFocus(this, next);
+        else if (this.state.practice) drawPracticeFocus(this, next);
+        else if (cue) drawGuideFocus(this, cue);
+        else if (this.state.caseId) drawSigilTip(this, layout);
+        else if (!this.state.riddle) this.drawFloorProgressBeads();
 
         // 8. Dragging Die (Topmost Interactive Element)
         if (this.state.ui.draggingDiceId) {
@@ -915,9 +987,9 @@ export class Renderer {
 
     drawTopUtilityButtons(topBtns) {
         const items = [
-            { rect: topBtns.mute, label: this.state.audioMuted ? '静' : '音', active: !this.state.audioMuted },
-            { rect: topBtns.help, label: '典', active: false },
-            { rect: topBtns.menu, label: '归', active: false }
+            { rect: topBtns.mute, label: this.state.audioMuted ? '静音' : '有声', active: !this.state.audioMuted },
+            { rect: topBtns.help, label: '秘典', active: false },
+            { rect: topBtns.menu, label: this.state.practice || this.state.school ? '退出' : '暂离', active: false }
         ];
 
         items.forEach(item => {
@@ -932,250 +1004,38 @@ export class Renderer {
                 cornerStuds: false
             });
             this.ctx.fillStyle = item.active ? GameConfig.COLORS.PRIMARY : GameConfig.COLORS.TEXT;
-            this.ctx.font = `bold 20px ${GameConfig.FONTS.TITLE}`;
+            this.ctx.font = `bold 29px ${GameConfig.FONTS.UI}`;
             this.ctx.textAlign = 'center';
             this.ctx.textBaseline = 'middle';
             this.ctx.fillText(item.label, Math.round(item.rect.x + item.rect.w / 2), Math.round(item.rect.y + item.rect.h / 2 + 1));
         });
     }
 
-    drawThreatAndHintBar(rect) {
-        drawPixelPlaque(this.ctx, rect.x, rect.y, rect.w, rect.h, {
-            bg: '#191523',
-            border: GameConfig.COLORS.UI_BORDER_SUB,
-            innerBorder: null,
-            cut: 5,
-            borderWidth: 2,
-            shadowOffset: 2,
-            cornerStuds: false
-        });
+    drawDiceTray(layout, cue) {
+        const { x: trayX, y: trayY, w: trayW, h: trayH } = layout.diceTray;
 
-        const landing = this.state.turnSystem?.plannedLanding;
-        let hint = '投掷气运骨骰…';
-        if (this.state.phase === 'energy') {
-            if (this.state.ui.selectedDiceId) {
-                hint = '已选中骰子：点击下方属性槽置入或互换';
-            } else if (landing) {
-                hint = '试走此格 · 妖印为可打伤害，再点还原';
-            } else {
-                hint = this.state.energyDice.some(die => die.assignedTo)
-                    ? '点青格试走，查看出招与反击'
-                    : '点骰再点属性槽，或一键配骰';
-            }
-        } else if (this.state.phase === 'adventurer') {
-            const alive = this.state.monsters.some(m => m.hp > 0);
-            hint = alive
-                ? '点击青色格寻路移动，点击红框妖邪出招诛灭'
-                : '群妖已清！点金色阶梯，按剩余轻功向出口前进';
-        } else if (this.state.phase === 'monster_move') {
-            hint = '群妖逼近合击中…';
-        }
-
-        this.ctx.textAlign = 'left';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
-        this.ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
-        this.ctx.fillText(hint, rect.x + 14, Math.round(rect.y + rect.h / 2));
-
-        // 右侧实时预伤推演胶囊
-        const tp = this.state.threatPreview || { totalAttack: 0, defense: 1, predictedDamage: 0 };
-        let badgeText = '原地收剑 · 安全';
-        let badgeColor = GameConfig.COLORS.SUCCESS;
-        let badgeBg = 'rgba(56, 201, 122, 0.16)';
-
-        if (tp.totalAttack > 0) {
-            if (tp.predictedDamage === 0) {
-                badgeText = `原地免伤 (敌攻${tp.totalAttack}÷防${tp.defense})`;
-                badgeColor = GameConfig.COLORS.INFO;
-                badgeBg = 'rgba(77, 163, 232, 0.18)';
-            } else {
-                const lethal = tp.predictedDamage >= this.state.player.hp;
-                badgeText = `原地 -${tp.predictedDamage}血 (敌攻${tp.totalAttack}÷防${tp.defense})`;
-                badgeColor = lethal ? '#ff5242' : GameConfig.COLORS.WARNING;
-                badgeBg = lethal ? 'rgba(229, 83, 68, 0.25)' : 'rgba(232, 155, 50, 0.18)';
-            }
-        }
-
-        if (landing) {
-            const damage = landing.threat.predictedDamage;
-            const loss = damage > 0 ? `损${damage}血` : '免伤';
-            const currentLoss = tp.predictedDamage > 0 ? `损${tp.predictedDamage}血` : '免伤';
-            badgeText = `若不出招：原地${currentLoss} → 此格${loss}`;
-            badgeColor = damage === 0 ? GameConfig.COLORS.SUCCESS
-                : damage >= this.state.player.hp ? GameConfig.COLORS.DANGER : GameConfig.COLORS.WARNING;
-            badgeBg = '#261e27';
-        }
-        this.ctx.font = `bold 14px ${GameConfig.FONTS.UI}`;
-        const tw = Math.round(this.ctx.measureText(badgeText).width + 22);
-        const bx = rect.x + rect.w - tw - 8;
-        const by = rect.y + 6;
-        const bh = rect.h - 12;
-
-        this.ctx.fillStyle = badgeBg;
-        this.ctx.fillRect(bx, by, tw, bh);
-        this.ctx.strokeStyle = badgeColor;
-        this.ctx.lineWidth = 1;
-        this.ctx.strokeRect(bx, by, tw, bh);
-
-        this.ctx.fillStyle = badgeColor;
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(badgeText, Math.round(bx + tw / 2), Math.round(by + bh / 2));
-    }
-
-    drawSkillAndInspectorStrip(skillRect, autoBtnRect) {
-        const pClass = this.state.player.class;
-        const classData = pClass ? ClassData[pClass] : null;
-        const skillObj = classData && classData.skills && classData.skills[0] ? classData.skills[0] : { name: '秘术' };
-        const canUse = this.state.turnSystem
-            ? this.state.turnSystem.classSystem.isSkillAvailable()
-            : !this.state.levelSkillUsed;
-
-        // 左侧门派秘术朱印按钮
-        const isArmed = pClass === 'swordMaster' && this.state.swordMasterArmed;
-        let subStatus = '本层已施展';
-        if (isArmed) {
-            subStatus = `可留${getSwordReserveValue(this.state.turn)}点 · 再按取消`;
-        } else if (pClass === 'swordMaster' && canUse) {
-            subStatus = '点击蓄势 [F]';
-        } else if (pClass === 'xingtianWarrior') {
-            if (this.state.player.hp === 1) {
-                subStatus = this.state.turn.rerollUsed ? '本回已狂战' : '1血免费重投 [F]';
-            } else {
-                subStatus = this.state.levelSkillUsed ? '燃血已用(1血解锁)' : '燃1血重投 [F]';
-            }
-        } else if (canUse) {
-            subStatus = '点击施展 [F]';
-        } else if (!this.state.levelSkillUsed) {
-            subStatus = '配骰阶段可用';
-        }
-
-        const pulse = canUse ? (0.6 + 0.4 * Math.sin(Date.now() / 220)) : 0;
-        if (canUse || isArmed) {
-            this.ctx.fillStyle = isArmed ? 'rgba(69, 243, 255, 0.22)' : `rgba(229, 83, 68, ${0.12 + pulse * 0.14})`;
-            this.ctx.fillRect(skillRect.x - 3, skillRect.y - 3, skillRect.w + 6, skillRect.h + 6);
-        }
-
-        const skillBtn = new ButtonComponent({
-            x: skillRect.x,
-            y: skillRect.y,
-            width: skillRect.w,
-            height: skillRect.h,
-            label: `秘术 · ${skillObj.name}`,
-            subLabel: subStatus,
-            enabled: canUse || isArmed,
-            primary: isArmed,
-            variant: canUse ? 'cinnabar' : null,
-            fontSize: 22
-        });
-        skillBtn.draw(this.ctx);
-
-        // 右侧情报/战术辅助框
-        const infoX = skillRect.x + skillRect.w + 12;
-        const showAutoBtn = this.state.phase === 'energy' && autoBtnRect;
-        const infoW = GameConfig.DESIGN_WIDTH - infoX - 24 - (showAutoBtn ? (autoBtnRect.w + 10) : 0);
-
-        drawPixelPlaque(this.ctx, infoX, skillRect.y, infoW, skillRect.h, {
-            bg: '#1b1626',
-            border: GameConfig.COLORS.UI_BORDER_SUB,
-            innerBorder: null,
-            cut: 5,
-            borderWidth: 2,
-            shadowOffset: 2,
-            cornerStuds: false
-        });
-
-        // 若当前点击检视了某只妖怪，展示其详细攻防射程
-        const inspected = this.state.ui && this.state.ui.inspectedMonsterId
-            ? this.state.monsters.find(m => m.id === this.state.ui.inspectedMonsterId && m.hp > 0)
-            : null;
-
-        this.ctx.textAlign = 'left';
-        this.ctx.textBaseline = 'middle';
-        if (inspected) {
-            this.ctx.font = `bold 16px ${GameConfig.FONTS.TITLE}`;
-            this.ctx.fillStyle = GameConfig.COLORS.ACTIVE;
-            this.ctx.fillText(`【${inspected.name}】 血${inspected.hp}/${inspected.maxHp}`, infoX + 12, skillRect.y + 21);
-
-            this.ctx.font = `14px ${GameConfig.FONTS.UI}`;
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-            this.ctx.fillText(
-                `攻${inspected.attack} · 破防耗${inspected.defense}攻 · 速${inspected.speed} · 程${inspected.range}`,
-                infoX + 12,
-                skillRect.y + 46
-            );
-        } else if (classData) {
-            this.ctx.font = `14px ${GameConfig.FONTS.UI}`;
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT;
-            this.ctx.textBaseline = 'top';
-            drawWrappedText(this.ctx, classData.desc, infoX + 12, skillRect.y + 11, infoW - 22, 21);
-        }
-
-        if (showAutoBtn) {
-            const comparison = this.state.turnSystem?.diceComparison;
-            const stats = { footwork: '轻功', subjugation: '降伏', goldenBell: '护体' };
-            let label = '一键配骰';
-            let subLabel = '推荐配法 [A]';
-            if (comparison?.alternate) {
-                const gain = stats[comparison.gain];
-                label = comparison.showingAlternate ? '换回推荐' : '试加' + gain;
-                subLabel = comparison.showingAlternate ? '已加' + gain + ' [A]' : '当前推荐 [A]';
-            } else if (comparison) {
-                label = '已配妥';
-                subLabel = '可确认行动';
-            }
-            const autoBtn = new ButtonComponent({
-                x: autoBtnRect.x,
-                y: autoBtnRect.y,
-                width: autoBtnRect.w,
-                height: autoBtnRect.h,
-                label,
-                subLabel,
-                enabled: !comparison || Boolean(comparison.alternate),
-                primary: false,
-                fontSize: 19
+        const summary = this.state.phase === 'adventurer' || this.state.phase === 'monster_move'
+            || this.state.school?.finishedAt != null;
+        const tray = this.imageLoader?.getSingleImage('diceTray');
+        this.ctx.save();
+        this.ctx.imageSmoothingEnabled = true;
+        const decorated = !summary && tray?.classId && tray.classId === this.state.player.class
+            && drawAsset(this.ctx, tray.image, trayX, trayY, trayW, trayH);
+        this.ctx.restore();
+        if (!decorated) {
+            drawPixelPlaque(this.ctx, trayX, trayY, trayW, trayH, {
+                bg: '#171320', border: GameConfig.COLORS.UI_BORDER_SUB, innerBorder: null,
+                cut: 6, borderWidth: 2, shadowOffset: 3, cornerStuds: false
             });
-            autoBtn.draw(this.ctx);
         }
-    }
 
-    drawDiceTray(layout) {
-        const trayX = 40;
-        const trayY = GameConfig.UI.BOTTOM_UI_START;
-        const trayW = GameConfig.DESIGN_WIDTH - 80;
-        const trayH = 112;
-
-        drawPixelPlaque(this.ctx, trayX, trayY, trayW, trayH, {
-            bg: '#171320',
-            border: GameConfig.COLORS.UI_BORDER_SUB,
-            innerBorder: null,
-            cut: 6,
-            borderWidth: 2,
-            shadowOffset: 3,
-            cornerStuds: false
-        });
-
-        if (this.state.phase === 'adventurer' || this.state.phase === 'monster_move') {
-            // 破阵阶段：在骰盘位置显示清晰战况速览与操作口诀
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            const aliveCount = this.state.monsters.filter(m => m.hp > 0).length;
-            this.ctx.font = `bold 20px ${GameConfig.FONTS.TITLE}`;
-            this.ctx.fillStyle = aliveCount === 0 ? GameConfig.COLORS.SUCCESS : GameConfig.COLORS.PRIMARY;
-            const statusTitle = aliveCount === 0
-                ? '✦ 群妖已伏诛！请移步踏入【出口已开】阶梯 ✦'
-                : `场上残余妖邪：${aliveCount} 尊 ｜ 当前射程：${this.state.turn.range} 格`;
-            this.ctx.fillText(statusTitle, Math.round(GameConfig.DESIGN_WIDTH / 2), trayY + 36);
-
-            this.ctx.font = `15px ${GameConfig.FONTS.UI}`;
-            this.ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-            this.ctx.fillText(
-                `剩余轻功 ${this.state.turn.footworkRemaining} (直行2/斜行3)  ·  剩余降伏 ${this.state.turn.subjugationRemaining}  ·  本回护体 ${this.state.turn.goldenBellTotal}`,
-                Math.round(GameConfig.DESIGN_WIDTH / 2),
-                trayY + 76
-            );
+        if (summary) {
+            drawTurnSummary(this, layout.diceTray, cue);
             return;
         }
 
+        const rolling = this.state.phase === 'rolling';
+        const remaining = rolling ? this.state.rollEndTime - Date.now() : 0;
         const slotNames = {
             footwork: '轻功',
             subjugation: '降伏',
@@ -1195,14 +1055,15 @@ export class Renderer {
                 this.ctx.strokeRect(rect.x + 6, rect.y + 6, rect.w - 12, rect.h - 12);
                 if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
 
-                this.ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
-                this.ctx.font = `bold 15px ${GameConfig.FONTS.UI}`;
+                this.ctx.font = `bold 28px ${GameConfig.FONTS.UI}`;
                 this.ctx.textAlign = 'center';
                 this.ctx.textBaseline = 'middle';
-                this.ctx.fillText(`已配${slotNames[die.assignedTo] || ''}`, Math.round(rect.x + rect.w / 2), Math.round(rect.y + rect.h / 2 - 10));
-                this.ctx.font = `12px ${GameConfig.FONTS.UI}`;
-                this.ctx.fillStyle = '#756b82';
-                this.ctx.fillText('点击撤回', Math.round(rect.x + rect.w / 2), Math.round(rect.y + rect.h / 2 + 14));
+                this.ctx.fillStyle = GameConfig.COLORS.PARCHMENT;
+                this.ctx.fillText(slotNames[die.assignedTo], rect.x + 48, rect.y + 32);
+                this.ctx.font = `bold 26px ${GameConfig.FONTS.UI}`;
+                this.ctx.fillStyle = '#e0d3df';
+                const locked = this.state.practice && this.state.stats.turnsTaken === 1;
+                this.ctx.fillText(locked ? '已配' : '撤回', rect.x + 48, rect.y + 65);
                 return;
             }
 
@@ -1215,14 +1076,13 @@ export class Renderer {
                 die.isSaved,
                 {
                     isSelected: this.state.ui.selectedDiceId === die.id,
-                    isRolling: this.state.phase === 'rolling',
-                    seedOffset: idx + 1
+                    isRolling: rolling, rollRemaining: remaining, seedOffset: idx + 1
                 }
             );
             dieComp.draw(this.ctx);
 
             // 键盘数字角标 [1][2][3]
-            if (this.state.phase === 'energy') {
+            if (this.showShortcuts && this.state.phase === 'energy' && practiceAllows(this.state, 'drag:' + die.id)) {
                 this.ctx.fillStyle = 'rgba(20, 16, 28, 0.75)';
                 this.ctx.fillRect(rect.x + 4, rect.y + 4, 18, 18);
                 this.ctx.fillStyle = GameConfig.COLORS.TEXT_DIM;
@@ -1273,7 +1133,7 @@ export class Renderer {
 
             if (isBoss || isCurrent) {
                 this.ctx.fillStyle = isCurrent ? GameConfig.COLORS.ACTIVE : GameConfig.COLORS.TEXT_DIM;
-                this.ctx.font = `bold 11px ${GameConfig.FONTS.NUM}`;
+                this.ctx.font = `bold 20px ${GameConfig.FONTS.NUM}`;
                 this.ctx.textAlign = 'center';
                 this.ctx.textBaseline = 'top';
                 this.ctx.fillText(`${i}`, x, y + 12);
@@ -1298,69 +1158,59 @@ export class Renderer {
         }
 
         const cx = Math.round(showRect.x + showRect.w / 2);
-        const cy = Math.round(showRect.y + 226);
+        const cy = Math.round(showRect.y + showRect.h / 2);
         const spriteSize = customSize;
 
         const drawX = Math.round(cx - spriteSize / 2);
         const drawY = Math.round(cy - spriteSize / 2);
 
-        const frame = this.state.spriteAnimationManager.getCurrentFrame('showcase', drawX, drawY);
-        if (frame) {
-            this.ctx.drawImage(frame, drawX, drawY, spriteSize, spriteSize);
-        }
+        return drawSprite(this.ctx, this.state.spriteAnimationManager, 'showcase', drawX, drawY, spriteSize);
     }
 
     drawReachableTiles() {
         const planning = this.state.phase === 'energy';
+        if (this.state.revisit?.wonAt != null) return;
         if ((!planning && this.state.phase !== 'adventurer') || !this.state.turnSystem || this.state.player.isMoving) return;
 
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
         const oy = GameConfig.GRID_OFFSET_Y;
 
-        const reachable = planning ? this.state.turnSystem.allocationMoves : this.state.turnSystem.getReachableTiles();
+        let reachable = planning ? this.state.turnSystem.allocationMoves : this.state.turnSystem.getReachableTiles();
+        if (this.state.practice) {
+            reachable = reachable.filter(t => practiceAllows(this.state, `tile:${t.x},${t.y}`));
+        }
         if (reachable.length === 0) return;
 
-        const hovered = !planning && this.state.ui ? this.state.ui.hoveredTile : null;
-        let hoveredNode = null;
+        const landing = visibleLanding(this.state);
+        let selectedNode = null;
 
         for (const t of reachable) {
             if (t.x === this.state.player.x && t.y === this.state.player.y) continue;
-            const isHover = hovered && hovered.x === t.x && hovered.y === t.y;
-            if (isHover) hoveredNode = t;
+            const selected = landing && landing.x === t.x && landing.y === t.y;
+            if (selected) selectedNode = t;
 
             const rx = Math.round(ox + t.x * ts);
             const ry = Math.round(oy + t.y * ts);
 
-            this.ctx.fillStyle = isHover ? 'rgba(41, 199, 184, 0.36)' : 'rgba(41, 199, 184, 0.18)';
+            this.ctx.fillStyle = selected ? 'rgba(30, 210, 190, 0.50)' : 'rgba(12, 182, 167, 0.28)';
             this.ctx.fillRect(rx + 3, ry + 3, ts - 6, ts - 6);
 
-            this.ctx.strokeStyle = isHover ? '#80ffea' : 'rgba(41, 199, 184, 0.65)';
-            this.ctx.lineWidth = isHover ? 3 : 1.5;
+            this.ctx.strokeStyle = selected ? '#80ffea' : 'rgba(68, 233, 214, 0.83)';
+            this.ctx.lineWidth = selected ? 4 : 2;
             this.ctx.strokeRect(rx + 4, ry + 4, ts - 8, ts - 8);
-
-            // 步数消耗小标 (-2 / -3 / -4)
-            this.ctx.fillStyle = 'rgba(16, 28, 32, 0.82)';
-            this.ctx.fillRect(rx + ts - 28, ry + ts - 22, 22, 16);
-            this.ctx.fillStyle = '#7ef7e8';
-            this.ctx.font = `bold 11px ${GameConfig.FONTS.NUM}`;
-            this.ctx.textAlign = 'center';
-            this.ctx.textBaseline = 'middle';
-            this.ctx.fillText(`-${t.cost}`, rx + ts - 17, ry + ts - 14);
         }
 
-        const landing = planning && this.state.turnSystem.plannedLanding;
         if (landing) {
             const rx = Math.round(ox + landing.x * ts);
             const ry = Math.round(oy + landing.y * ts);
             this.ctx.strokeStyle = GameConfig.COLORS.ACTIVE;
             this.ctx.lineWidth = 3;
             this.ctx.strokeRect(rx + 5, ry + 5, ts - 10, ts - 10);
-            drawCinnabarSeal(this.ctx, rx + 8, ry + 8, 28, '拟', GameConfig.COLORS.CINNABAR);
         }
 
-        // 绘制鼠标悬停时的自动寻路轨迹线
-        if (hoveredNode && Array.isArray(hoveredNode.path) && hoveredNode.path.length > 0) {
+        // 预演后保留整条路线，手指离开仍可对照。
+        if (selectedNode && Array.isArray(selectedNode.path) && selectedNode.path.length > 0) {
             this.ctx.save();
             this.ctx.strokeStyle = '#80ffea';
             this.ctx.lineWidth = 4;
@@ -1368,7 +1218,7 @@ export class Renderer {
             let px = Math.round(ox + this.state.player.x * ts + ts / 2);
             let py = Math.round(oy + this.state.player.y * ts + ts / 2);
             this.ctx.moveTo(px, py);
-            for (const step of hoveredNode.path) {
+            for (const step of selectedNode.path) {
                 const sx = Math.round(ox + step.x * ts + ts / 2);
                 const sy = Math.round(oy + step.y * ts + ts / 2);
                 this.ctx.lineTo(sx, sy);
@@ -1376,100 +1226,29 @@ export class Renderer {
             this.ctx.stroke();
             this.ctx.restore();
         }
-    }
-
-    drawThreatTelegraphLines() {
-        if (this.state.phase !== 'energy' && this.state.phase !== 'adventurer') return;
-        const landing = this.state.turnSystem?.plannedLanding;
-        const tp = landing?.threat || this.state.threatPreview;
-        if (!tp || !Array.isArray(tp.attackers) || tp.attackers.length === 0) return;
-
-        const ts = GameConfig.TILE_SIZE;
-        const ox = GameConfig.GRID_OFFSET_X;
-        const oy = GameConfig.GRID_OFFSET_Y;
-        const target = landing || this.state.player;
-        const px = Math.round(ox + target.x * ts + ts / 2);
-        const py = Math.round(oy + target.y * ts + ts / 2);
-
-        this.ctx.save();
-        this.ctx.lineWidth = 2;
-        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([6, 6]);
-        this.ctx.strokeStyle = tp.predictedDamage > 0
-            ? 'rgba(229, 83, 68, 0.55)'
-            : 'rgba(77, 163, 232, 0.40)';
-
-        for (const atk of tp.attackers) {
-            const mx = Math.round(ox + atk.fromX * ts + ts / 2);
-            const my = Math.round(oy + atk.fromY * ts + ts / 2);
-            this.ctx.beginPath();
-            this.ctx.moveTo(mx, my);
-            this.ctx.lineTo(px, py);
-            this.ctx.stroke();
+        if (landing) {
+            const x = Math.round(ox + landing.x * ts);
+            const y = Math.round(oy + landing.y * ts);
+            const move = landing.withdraw ? '退' : this.state.turnSystem.shownStrike?.retreat ? '进' : planning ? '拟' : '走';
+            drawCinnabarSeal(this.ctx, x + 7, y + 8, 42, move, GameConfig.COLORS.CINNABAR);
         }
-        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
-        this.ctx.restore();
+        return reachable;
     }
 
-    drawInspectedMonsterRange() {
-        const id = this.state.ui ? this.state.ui.inspectedMonsterId : null;
-        if (!id || !this.state.turnSystem) return;
-        const m = this.state.monsters.find(mon => mon.id === id && mon.hp > 0);
-        if (!m) return;
-
-        const ts = GameConfig.TILE_SIZE;
-        const ox = GameConfig.GRID_OFFSET_X;
-        const oy = GameConfig.GRID_OFFSET_Y;
-
-        this.ctx.save();
-        for (let x = 0; x < this.state.grid.cols; x++) {
-            for (let y = 0; y < this.state.grid.rows; y++) {
-                const dist = Math.max(Math.abs(x - m.x), Math.abs(y - m.y));
-                if (dist > 0 && dist <= m.range && !this.state.turnSystem.isBlockedByWall(x, y) && this.state.turnSystem.hasLineOfSight(m.x, m.y, x, y)) {
-                    const rx = ox + x * ts;
-                    const ry = oy + y * ts;
-                    this.ctx.fillStyle = 'rgba(229, 83, 68, 0.24)';
-                    this.ctx.fillRect(rx + 4, ry + 4, ts - 8, ts - 8);
-                    this.ctx.strokeStyle = 'rgba(229, 83, 68, 0.78)';
-                    this.ctx.lineWidth = 1.5;
-                    if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([5, 4]);
-                    this.ctx.strokeRect(rx + 5, ry + 5, ts - 10, ts - 10);
-                }
-            }
+    drawMoveCosts(tiles) {
+        const { TILE_SIZE: ts, GRID_OFFSET_X: ox, GRID_OFFSET_Y: oy } = GameConfig;
+        const ctx = this.ctx;
+        ctx.font = `bold 23px ${GameConfig.FONTS.UI}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const tile of tiles) {
+            if (tile.x === this.state.player.x && tile.y === this.state.player.y) continue;
+            const x = ox + (tile.x + 1) * ts;
+            const y = oy + (tile.y + 1) * ts;
+            ctx.fillStyle = '#092c32';
+            ctx.fillRect(x - 57, y - 36, 50, 29);
+            ctx.fillStyle = '#b9fff3';
+            ctx.fillText(`轻${tile.cost}`, x - 32, y - 20, 47);
         }
-        if (typeof this.ctx.setLineDash === 'function') this.ctx.setLineDash([]);
-        // Highlight inspected monster tile with amber selection frame
-        const mx = ox + m.x * ts;
-        const my = oy + m.y * ts;
-        this.ctx.strokeStyle = GameConfig.COLORS.PRIMARY_BRIGHT;
-        this.ctx.lineWidth = 3;
-        this.ctx.strokeRect(mx + 3, my + 3, ts - 6, ts - 6);
-        this.ctx.restore();
-    }
-
-    drawAmbientActParticles() {
-        const ox = GameConfig.GRID_OFFSET_X;
-        const oy = GameConfig.GRID_OFFSET_Y;
-        const bw = this.state.grid.cols * GameConfig.TILE_SIZE;
-        const bh = this.state.grid.rows * GameConfig.TILE_SIZE;
-
-        const actIdx = Math.min(3, Math.floor((Math.max(1, this.state.levelIndex) - 1) / 3));
-        const act = GameConfig.ACTS[actIdx];
-        const now = Date.now() / 1000;
-
-        this.ctx.save();
-        for (let i = 0; i < 10; i++) {
-            const px = Math.round(ox + 16 + ((i * 89 + Math.sin(now * 0.9 + i * 1.3) * 28 + bw) % (bw - 32)));
-            const py = Math.round(oy + bh - 12 - ((now * (18 + (i % 4) * 6) + i * 71) % (bh - 24)));
-            const alpha = 0.25 + 0.35 * Math.sin(now * 2.4 + i);
-            this.ctx.globalAlpha = Math.max(0, alpha);
-            this.ctx.fillStyle = act.particleColor;
-            const s = (i % 3 === 0) ? 4 : 3;
-            this.ctx.fillRect(px, py, s, s);
-        }
-        this.ctx.restore();
-    }
-
-    drawWrappedText(text, x, y, maxWidth, lineHeight) {
-        return drawWrappedText(this.ctx, text, x, y, maxWidth, lineHeight);
     }
 }

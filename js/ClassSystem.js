@@ -44,7 +44,7 @@ export const ClassData = {
         portraitKey: 'portrait_maoshanDaoist',
         accentColor: '#f5b942',
         desc: '每层画卷一次：可将一颗骰子置入【射程】槽（替代一项常规槽位），隔山望气，千里诛邪！',
-        tacticalTip: '点击【符箓】或直接将高点骰拖入第四槽【射程】，无伤远程点杀。',
+        tacticalTip: '点【符箓】比较三颗骰的代价，也可把选好的骰拖入射程。',
         id: 'maoshanDaoist',
         stats: { speed: 1, attack: 1, defense: 1, range: 2 },
         skills: [
@@ -77,8 +77,8 @@ export const ClassData = {
     }
 };
 
-export function getSwordReserveValue(turn) {
-    return Math.min(6, Math.max(turn.footworkRemaining, turn.subjugationRemaining, turn.goldenBellTotal));
+export function getSwordReserveValue(turn, moveCost = 0) {
+    return Math.min(6, Math.max(turn.footworkRemaining - moveCost, turn.subjugationRemaining, turn.goldenBellTotal));
 }
 
 export class ClassSystem {
@@ -103,7 +103,9 @@ export class ClassSystem {
         if (standardSlots.includes(slotKey)) return true;
 
         if (slotKey === 'range' && this.state.player.class === 'maoshanDaoist') {
-            return !this.state.levelSkillUsed;
+            const range = this.state.player.baseRange + (this.state.turnBonus?.range || 0);
+            return !this.state.levelSkillUsed && !this.state.skillsLocked
+                && range < (this.state.maxUsefulRange ?? Infinity);
         }
 
         return false;
@@ -113,6 +115,7 @@ export class ClassSystem {
      * Returns whether the current class skill button can be activated right now.
      */
     isSkillAvailable() {
+        if (this.state.skillsLocked) return false;
         const pClass = this.state.player.class;
         if (!pClass) return false;
 
@@ -129,7 +132,7 @@ export class ClassSystem {
         }
 
         if (pClass === 'maoshanDaoist') {
-            return !this.state.levelSkillUsed && this.state.phase === 'energy';
+            return this.state.phase === 'energy' && this.canAssignTo('range');
         }
 
         if (pClass === 'geomancer') {
@@ -163,6 +166,7 @@ export class ClassSystem {
      * Hook: Called when using the active skill button.
      */
     useActiveSkill(rollCallback, recomputeCallback) {
+        if (this.state.skillsLocked || this.state.school?.finishedAt != null) return false;
         const pClass = this.state.player.class;
         if (!pClass) return false;
 
@@ -255,10 +259,15 @@ export class ClassSystem {
                 return false;
             }
 
-            // 一键辅助：若射程槽已有骰子则撤回，否则将选中骰或最高点数骰直接置入射程槽
+            // 符骰只取玩家明确选择的那一颗。撤回时优先还给未被占用的原槽。
             const existingRangeDie = this.state.energyDice.find(d => d.assignedTo === 'range');
             if (existingRangeDie) {
-                existingRangeDie.assignedTo = null;
+                const source = this.rangeOrigin;
+                const canRestore = source?.die === existingRangeDie
+                    && !this.state.energyDice.some(d => d.assignedTo === source.slot);
+                existingRangeDie.assignedTo = canRestore ? source.slot : null;
+                this.rangeOrigin = null;
+                this.state.ui.selectedDiceId = null;
                 if (recomputeCallback) recomputeCallback();
                 if (this.eventBus) {
                     this.eventBus.emit('AUDIO_SFX', { name: 'dice_clear' });
@@ -267,24 +276,20 @@ export class ClassSystem {
                 return true;
             }
 
-            let candidate = null;
-            if (this.state.ui && this.state.ui.selectedDiceId) {
-                candidate = this.state.energyDice.find(d => d.id === this.state.ui.selectedDiceId);
+            if (!this.canAssignTo('range')) {
+                this.eventBus?.emit('TOAST_SHOW', { message: '射程已覆盖全图，无需符箓', type: 'info' });
+                return false;
             }
-            if (!candidate) {
-                const unassigned = this.state.energyDice.filter(d => !d.assignedTo);
-                const pool = unassigned.length > 0 ? unassigned : this.state.energyDice;
-                candidate = [...pool].sort((a, b) => b.value - a.value)[0];
-            }
-
+            const candidate = this.state.energyDice.find(d => d.id === this.state.ui?.selectedDiceId);
             if (candidate) {
+                this.rangeOrigin = candidate.assignedTo ? { die: candidate, slot: candidate.assignedTo } : null;
                 candidate.assignedTo = 'range';
                 if (this.state.ui) this.state.ui.selectedDiceId = null;
                 if (recomputeCallback) recomputeCallback();
                 this.addFlashEffect('#f5b942');
                 if (this.eventBus) {
                     this.eventBus.emit('AUDIO_SFX', { name: 'skill_cast' });
-                    this.eventBus.emit('TOAST_SHOW', { message: `【符箓】已将 ${candidate.value} 点神骰注入射程！`, type: 'special' });
+                    this.eventBus.emit('TOAST_SHOW', { message: `【符箓】${candidate.value} 点入射程 · 拔剑前可撤`, type: 'special' });
                 }
                 return true;
             }

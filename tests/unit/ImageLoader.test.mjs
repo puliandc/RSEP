@@ -32,6 +32,7 @@ describe('ImageLoader', () => {
     };
 
     global.wx = {
+      createCanvas: vi.fn(),
       createImage: vi.fn(createMockImage)
     };
 
@@ -137,23 +138,23 @@ describe('ImageLoader', () => {
 
       // Assert
       expect(mockEventBus.emit).toHaveBeenCalledWith(
+        'TILE_LOADING_STARTED',
         expect.objectContaining({
-          type: 'TILE_LOADING_STARTED',
           total: 16
         })
       );
 
       expect(mockEventBus.emit).toHaveBeenCalledWith(
+        'TILE_LOADING_PROGRESS',
         expect.objectContaining({
-          type: 'TILE_LOADING_PROGRESS',
           current: expect.any(Number),
           total: 16
         })
       );
 
       expect(mockEventBus.emit).toHaveBeenCalledWith(
+        'TILE_LOADING_COMPLETE',
         expect.objectContaining({
-          type: 'TILE_LOADING_COMPLETE',
           loaded: 16,
           failed: 0
         })
@@ -191,16 +192,16 @@ describe('ImageLoader', () => {
 
       // Assert
       expect(mockEventBus.emit).toHaveBeenCalledWith(
+        'TILE_LOADING_ERROR',
         expect.objectContaining({
-          type: 'TILE_LOADING_ERROR',
           tileId: 1,
           error: expect.any(String)
         })
       );
 
       expect(mockEventBus.emit).toHaveBeenCalledWith(
+        'TILE_LOADING_COMPLETE',
         expect.objectContaining({
-          type: 'TILE_LOADING_COMPLETE',
           loaded: 1,
           failed: 1
         })

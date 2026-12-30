@@ -66,3 +66,17 @@ describe('tapping the exit underfoot', () => {
         expect(game.turnSystem.plannedLanding).toBeNull();
     });
 });
+
+test('清场点斜邻阶梯，剩 2 点可以先走直线靠近，不会原地浪费', () => {
+    const state = new GameState();
+    state.phase = 'adventurer';
+    state.exit = LevelData[0].exitPosition;
+    state.walls = LevelData[0].walls;
+    Object.assign(state.player, { x: 4, y: 1 });
+    state.turn.footworkRemaining = 2;
+    const system = new TurnSystem(state);
+    expect(system.findPathTo(5, 0)).toBeNull();
+    const approach = system.findPathTo(5, 0, { approachOpenExit: true });
+    expect(approach?.cost).toBe(2);
+    expect(Math.abs(5 - approach.x) + Math.abs(approach.y)).toBe(1);
+});
