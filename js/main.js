@@ -1,3 +1,5 @@
+import { captureBattle, restoreBattle } from './BattleProgress.js';
+import { defeatPlaying, isMainDefeat, mainRun } from './Defeat.js';
 import { isWeChatGame, readValue, writeValue } from './Platform.js';
 import { readRecord, writeRecord, keepChapterProgress } from './RunRecord.js';
 import { homeIssue, homeRetryLabel, needsVictoryCheck, reconcileVictory, rememberVictory, recoverHome, retryVictorySave, saveMainFloor } from './HomeProgress.js';
@@ -114,8 +116,19 @@ export default class Main {
         });
         this.eventBus.on('SCHOOL_PAIR_WON', ({ pairId, classId }) => completeSchoolPair(this.gameState, pairId, classId));
         this.eventBus.on('RIDDLE_FINISH', ({ won }) => this.journeys.riddleFinish(won));
+        this.eventBus.on('TURN_READY', () => this.saveBattleProgress());
+        this.eventBus.on('TURN_COMMITTED', () => this.saveBattleProgress(true));
         this.eventBus.on('GAME_OVER', () => {
-            this.consumeRewardTurn();
+            const state = this.gameState;
+            if (isMainDefeat(state)) {
+                if (state.checkpoint) {
+                    delete state.checkpoint.rewardTurn;
+                    state.checkpoint.battle = { kind: 'dead' };
+                    this.storeCheckpoint(state.checkpoint, { retryOnce: true });
+                }
+                state.ui.defeatAt = Date.now();
+                this.updateUiLayout();
+            } else this.consumeRewardTurn();
             this.recordRunEnd(false);
         });
 
@@ -170,6 +183,7 @@ export default class Main {
 
             this._boundKeyDown = this.handleKeyDown.bind(this);
             window.addEventListener('keydown', this._boundKeyDown);
+            window.addEventListener('pagehide', () => { if (!this.hidden) this.saveBattleProgress(); });
             document.addEventListener('visibilitychange', () => this.setHidden(document.hidden));
         }
 
@@ -477,6 +491,20 @@ export default class Main {
         }
     }
 
+    saveBattleProgress(committed = false) {
+        const state = this.gameState;
+        const battle = captureBattle(state, this.turnSystem, committed);
+        if (!battle) return false;
+        const floor = state.checkpoint;
+        if (floor.battle?.kind === 'paid') return false;
+        if ((state.checkpointSaved || this.pendingRewardClears?.has(floor))
+            && JSON.stringify(floor.battle) === JSON.stringify(battle)) return state.checkpointSaved;
+        const retryOnce = committed || state.phase === 'adventurer' || floor.battle?.kind === 'monster_move';
+        floor.battle = battle;
+        this.storeCheckpoint(floor, { retryOnce });
+        return true;
+    }
+
     // 回封面后不再随战局补存。只重试原快照，已领回合的清除沿用独立的补存次数。
     retryCheckpointBeforeMenu() {
         const state = this.gameState;
@@ -489,6 +517,8 @@ export default class Main {
     consumeRewardTurn() {
         const { checkpoint, fixedBattle } = this.gameState;
         if (fixedBattle || !checkpoint?.rewardTurn) return;
+        const battle = captureBattle(this.gameState, this.turnSystem, false);
+        if (battle) checkpoint.battle = battle;
         delete checkpoint.rewardTurn;
         this.storeCheckpoint(checkpoint, { retryOnce: true });
         if (!this.gameState.checkpointSaved && !this.gameState.debug && !this.gameState.storageProtected) {
@@ -520,13 +550,18 @@ export default class Main {
         this.gameState.animationManager?.clear();
         this.gameState.toastManager?.clear();
         this.spriteAnimationManager?.clearAllAnimations();
+        this.gameState.turnOrigin = null;
+        this.gameState.ui.defeatAt = null;
+        this.gameState.ui.strikeOnArrival = null;
+        delete this.gameState.player.arrivalFacingLeft;
+        if (this.turnSystem.classSystem) this.turnSystem.classSystem.rangeOrigin = null;
         this.turnSystem.monsterMoveQueue = [];
         this.turnSystem.plannedLanding = null;
         this.gameState.selectedTile = null;
         this.gameState.player.isMoving = false;
         this.gameState.travelling = false;
         Object.assign(this.gameState.ui, {
-            showHelpModal: false, shrineChoice: null, inspectedMonsterId: null, inspectionUntil: 0,
+            showHelpModal: false, shrineChoice: null, shrineEnemyHidden: false, inspectedMonsterId: null, inspectionUntil: 0,
             reviveCancelled: false,
             selectedDiceId: null, screenShakeUntil: 0, chapterBannerUntil: 0
         });
@@ -534,6 +569,12 @@ export default class Main {
 
     enterFloor(checkpoint) {
         const state = this.gameState;
+        const paid = mainRun(state) && checkpoint.battle?.kind === 'paid' ? checkpoint : null;
+        if (paid) {
+            // 重开资格随新局首掷一起覆盖。中途退出仍可接回，不用再看一次。
+            const { battle, rewardTurn, ...entry } = checkpoint;
+            checkpoint = entry;
+        }
         const isNewFloor = checkpoint !== state.checkpoint;
         this.clearBattleEffects();
         restoreFloor(state, checkpoint);
@@ -545,10 +586,30 @@ export default class Main {
         }
         this.loadLevel(state.school?.level || levelAt(state, checkpoint.levelIndex), { showBanner: !state.fixedBattle });
         const changedCase = state.caseId && (state.book.lastCase !== state.caseId || state.book.mode !== 'cases');
+        const live = mainRun(state) && checkpoint.battle;
+        if (live) {
+            state.ui.chapterBannerUntil = 0;
+            if (live.kind === 'dead') {
+                state.player.hp = 0;
+                state.phase = 'game_over';
+                state.energyDice = [];
+            } else if (!restoreBattle(state, this.turnSystem)) {
+                // 损坏的战场不能降级为免费重开，也不覆盖原文。
+                state.floorReadError = 'invalid';
+                state.checkpoint = null;
+                state.checkpointSaved = false;
+                this.openMenu('title');
+                this.eventBus.emit('TOAST_SHOW', { message: '战局读取失败，已保护原存档', type: 'warning' });
+                return;
+            }
+            this.updateUiLayout();
+            return;
+        }
         const resumed = restoreRewardTurn(state);
         const invalid = checkpoint.rewardTurn !== undefined && !resumed;
         if (invalid) delete checkpoint.rewardTurn;
-        if (isNewFloor || !state.checkpointSaved || changedCase || invalid) this.storeCheckpoint(checkpoint);
+        const firstRoll = mainRun(state) && !checkpoint.atShrine && !resumed;
+        if (!firstRoll && (isNewFloor || !state.checkpointSaved || changedCase || invalid)) this.storeCheckpoint(checkpoint);
         if (this.renderer) {
             this.renderer.fadeAlpha = 0.85;
             this.renderer.fadeState = 'in';
@@ -570,7 +631,18 @@ export default class Main {
             this.eventBus.emit('TOAST_SHOW', { message: '已接回看完广告后的战局', type: 'info' });
         } else {
             this.turnSystem.startTurn();
+            if (firstRoll && !checkpoint.battle) this.saveBattleProgress();
+            if (paid && !state.debug && !state.checkpointSaved) {
+                // 已写入的资格必须由一次成功的新局存档消耗。写失败时不开放这手骰。
+                state.checkpoint = paid;
+                state.phase = 'game_over';
+                state.player.hp = 0;
+                state.energyDice = [];
+                this.showDialog('unavailable');
+                state.ui.dialog.storage = true;
+            }
         }
+        this.updateUiLayout();
     }
 
     loadLevel(levelData, options = {}) {
@@ -605,6 +677,7 @@ export default class Main {
         }));
         if (this.gameState.school) this._journeys?.images?.cancelInactive?.(this.gameState);
         if (needsSchoolSpirits(this.gameState)) this.journeys.images.open();
+        this.gameState.player.facingLeft = false;
         this.gameState.player.x = levelData.playerStart.x;
         this.gameState.player.y = levelData.playerStart.y;
         this.gameState.player.visualX = this.gameState.player.x;
@@ -931,10 +1004,11 @@ export default class Main {
             }
         }
         // 回合与结算各自只重试未落盘的数据，避免同一次前后台切换写两次案册。
+        const captured = hidden && !wasHidden && !state.ui.dialog?.pending && this.saveBattleProgress();
         if (Boolean(wasHidden) !== hidden && !state.debug) {
             if (state.schoolSaveError && !state.schoolReadError) retrySchoolProgress(state);
             const inRun = !['title', 'story', 'archive', 'victory', 'class_selection'].includes(state.phase);
-            if (inRun && state.checkpoint && !state.checkpointSaved && !state.storageProtected
+            if (!captured && inRun && state.checkpoint && !state.checkpointSaved && !state.storageProtected
                 && !state.fixedBattle && (!state.archive || state.caseId)) {
                 this.storeCheckpoint(state.checkpoint);
             } else if (this.retryRewardClear() || (state.archive ? retryBookSave(state) : retryVictorySave(state))) {
@@ -964,6 +1038,7 @@ export default class Main {
         this.pausedAt = null;
         state.lastDecisionAt = now;
         if (state.phase === 'rolling') state.rollEndTime += elapsed;
+        if (state.ui.defeatAt != null) state.ui.defeatAt += elapsed;
         if (state.ui.chapterBannerUntil) state.ui.chapterBannerUntil += elapsed;
         if (state.ui.inspectionUntil) state.ui.inspectionUntil += elapsed;
         if (state.revisit?.wonAt != null) state.revisit.wonAt += elapsed;
@@ -1135,13 +1210,15 @@ export default class Main {
 
         // 10. Victory & Game Over Modal
         const ePanelX = 45;
-        const ePanelY = 198;
+        const compact = isMainDefeat(this.gameState);
+        const ePanelY = compact ? 367 : 198;
         const ePanelW = 660;
-        const ePanelH = 820;
+        const ePanelH = compact ? 600 : 820;
+        const resultButtonY = ePanelY + (compact ? 462 : 664);
         const endGame = {
             panel: { x: ePanelX, y: ePanelY, w: ePanelW, h: ePanelH },
-            retryBtn: { x: ePanelX + 20, y: ePanelY + 664, w: 300, h: 104 },
-            menuBtn: { x: ePanelX + 340, y: ePanelY + 664, w: 300, h: 104 },
+            retryBtn: { x: ePanelX + 20, y: resultButtonY, w: 300, h: 104 },
+            menuBtn: { x: ePanelX + 340, y: resultButtonY, w: 300, h: 104 },
             recoverBtn: { x: ePanelX + 20, y: ePanelY + 792, w: 620, h: 96 },
             reviveBtn: { x: ePanelX + 20, y: ePanelY + 792, w: 620, h: 96 },
             lowerReviveBtn: { x: ePanelX + 20, y: ePanelY + 906, w: 620, h: 96 }
@@ -1188,6 +1265,7 @@ export default class Main {
             primaryButton: { x: buttonX, y: buttonY, w: buttonW, h: buttonH },
             rerollBtn: { x: 564, y: buttonY, w: 154, h: buttonH },
             exitPractice: { x: 32, y: buttonY, w: 154, h: buttonH },
+            returnBtn: { x: 32, y: buttonY, w: 154, h: buttonH },
             practiceEnd: {
                 panel: { x: 48, y: 292, w: 654, h: 746 },
                 continueBtn: { x: 103, y: 770, w: 544, h: 106 },
@@ -1216,12 +1294,45 @@ export default class Main {
         toggleFeedback(this.gameState, this.audioManager, 'master');
     }
 
+    abandonRun() {
+        const state = this.gameState;
+        if (!isMainDefeat(state) || defeatPlaying(state) || state.ui.dialog) return;
+        const floor = state.checkpoint;
+        if (!state.debug && !state.storageProtected && floor) {
+            this.storeCheckpoint(null, { retryOnce: true });
+            if (!state.checkpointSaved && !state.storageProtected) {
+                state.checkpoint = floor;
+                this.showDialog('unavailable');
+                state.ui.dialog.clearFailed = true;
+                return;
+            }
+        }
+        state.checkpoint = null;
+        this.openMenu('title');
+    }
+
+    requestRestart() {
+        const state = this.gameState;
+        const floor = state.checkpoint;
+        if (!floor || state.ui.dialog || defeatPlaying(state) || !(isMainDefeat(state) || state.canRetryBarrier)) return;
+        if (!state.debug && !state.checkpointSaved && !state.storageProtected) this.storeCheckpoint(floor, { retryOnce: true });
+        if (!state.debug && (!state.checkpointSaved || state.storageProtected)) {
+            this.showDialog('unavailable');
+            state.ui.dialog.storage = true;
+            return;
+        }
+        if (floor.battle?.kind === 'paid') return this.enterFloor(floor);
+        if (!state.rewardReady) return this.showDialog('unavailable');
+        this.showDialog('restart');
+    }
+
     restartCurrentClass() {
+        if (isMainDefeat(this.gameState) || this.gameState.canRetryBarrier) return this.requestRestart();
         if (this.gameState.phase === 'victory' && !this.gameState.archive && this.gameState.checkpoint) {
             this.openMenu('title');
             return;
         }
-        if ((this.gameState.phase === 'game_over' && this.gameState.checkpoint) || this.gameState.canRetryBarrier) {
+        if (this.gameState.phase === 'game_over' && this.gameState.checkpoint) {
             this.consumeRewardTurn();
             this.enterFloor(this.gameState.checkpoint);
             return;
@@ -1301,7 +1412,7 @@ export default class Main {
         const dialog = state.ui.dialog;
         if (!dialog || dialog.pending) return;
         if (dialog.advice?.hopeless) return this.closeDialog();
-        if (dialog.kind === 'revive' || dialog.kind === 'reroll') {
+        if (dialog.kind === 'restart' || dialog.kind === 'revive' || dialog.kind === 'reroll') {
             this.watchRewardVideo(dialog);
             return;
         }
@@ -1309,7 +1420,6 @@ export default class Main {
         if (dialog.kind === 'retryFloor' || dialog.kind === 'retryRecord') return this.retryHome(true);
         if (dialog.kind === 'retryBook') return this.journeys.retryBook(true);
         if (dialog.kind === 'restartRiddle' && state.riddle) this.journeys.playRiddle(state.riddle.id);
-        if (dialog.kind === 'retryBarrier' && state.canRetryBarrier) return this.restartCurrentClass();
         if (dialog.kind === 'recover') this.recoverAtShrine();
         if (dialog.kind === 'lethal' || dialog.kind === 'missLamp') this.endTurn(true);
         if (dialog.kind === 'blood') this.useSkill(true);
@@ -1317,8 +1427,13 @@ export default class Main {
             if (state.revisit) return this.journeys.finishRevisit();
             if (state.archive?.study) return openStudy(this.journeys);
             if (state.archive?.picks) return this.journeys.showPicks();
-            if (!state.archive || state.caseId) this.retryCheckpointBeforeMenu();
-            this.consumeRewardTurn();
+            if (mainRun(state)) {
+                if (state.checkpoint?.rewardTurn) this.consumeRewardTurn();
+                else if (!this.saveBattleProgress()) this.retryCheckpointBeforeMenu();
+            } else {
+                if (state.caseId) this.retryCheckpointBeforeMenu();
+                this.consumeRewardTurn();
+            }
             if (state.archive) this.journeys.shelf();
             else this.openMenu('title');
         }
@@ -1345,8 +1460,11 @@ export default class Main {
         const state = this.gameState;
         const checkpoint = state.checkpoint;
         if (!dialog || dialog !== state.ui.dialog || dialog.pending || dialog.advice?.hopeless) return;
-        if (dialog.kind === 'revive' ? !state.canRevive : dialog.kind !== 'reroll' || !state.canReroll) return;
-        const review = state.rewardReview;
+        const restart = dialog.kind === 'restart';
+        if (restart) {
+            if (!checkpoint || !state.rewardReady || !(isMainDefeat(state) || state.canRetryBarrier)) return;
+        } else if (dialog.kind === 'revive' ? !state.canRevive : dialog.kind !== 'reroll' || !state.canReroll) return;
+        const review = restart ? null : state.rewardReview;
         review?.leave(dialog, true);
         dialog.pending = true;
         state.ui.reviveCancelled = false;
@@ -1373,9 +1491,23 @@ export default class Main {
             state.toastManager.clear();
             state.animationManager.clear();
             state.ui.inspectedMonsterId = null;
+            if (restart) {
+                if (!(isMainDefeat(state) || state.canRetryBarrier)) return;
+                delete checkpoint.rewardTurn;
+                checkpoint.battle = { kind: 'paid' };
+                this.storeCheckpoint(checkpoint, { retryOnce: true });
+                if (!state.debug && !state.checkpointSaved) {
+                    this.showDialog('unavailable');
+                    state.ui.dialog.storage = true;
+                    return;
+                }
+                if (this.hidden) this.pausedAt = Date.now();
+                return this.enterFloor(checkpoint);
+            }
             if (this.turnSystem.applyVideoReward(dialog.kind)) {
                 // onClose 可能比 onShow 先到。新掷骰只补偿发奖之后的后台时间。
                 if (this.hidden) this.pausedAt = Date.now();
+                delete checkpoint.battle;
                 checkpoint.rewardTurn = captureRewardTurn(state, dialog.kind);
                 review?.granted(state);
                 this.storeCheckpoint(checkpoint, { retryOnce: this.hidden });
@@ -1482,13 +1614,18 @@ export default class Main {
                 ui.slideStartY = y;
                 break;
             case 'retry': this.restartCurrentClass(); break;
+            case 'abandonRun': this.abandonRun(); break;
+            case 'retryBarrier': this.requestRestart(); break;
             case 'leave':
-            case 'retryBarrier':
             case 'recover':
             case 'reroll':
             case 'revive': this.showDialog(action); break;
             case 'rest': this.restAtShrine(); break;
             case 'shrine': this.selectShrineOption(key); break;
+            case 'shrineEnemy':
+                ui.shrineEnemyHidden = !ui.shrineEnemyHidden;
+                this.audioManager?.play('click');
+                break;
             case 'shrineConfirm': this.applyBetweenLevelChoice(ui.shrineChoice); break;
             case 'chapter':
                 ui.chapterBannerUntil = Date.now() + GameConfig.UI.BANNER_MS;
@@ -1509,7 +1646,7 @@ export default class Main {
             case 'slot': this.placeDie(key); break;
             case 'travel': this.startTravel(); break;
             case 'stopTravel': state.travelling = false; break;
-            case 'begin': this.beginAction(); break;
+            case 'return': this.returnToOrigin(); break;
             case 'end': this.endTurn(); break;
         }
         return true;
@@ -1571,26 +1708,36 @@ export default class Main {
             state.ui.dialog.choices = this.turnSystem.talismanChoices();
             return;
         }
-        // 符骰和蓄势可撤回。秘术重投会消耗道行或次数，保留换完后的战场直到拔剑。
+        // 符骰和蓄势可撤回。秘术重投会消耗道行或次数，保留换完后的战场直到行动。
         const dice = state.energyDice;
         if (!this.turnSystem.useActiveSkill() || dice === state.energyDice || state.fixedBattle) return;
         const reward = state.checkpoint?.rewardTurn;
-        if (!reward) return;
+        if (!reward) return this.saveBattleProgress();
+        delete state.checkpoint.battle;
         // 原对象还关联着可能待补写的领取记录。更新时不再计一次发奖。
         Object.assign(reward, captureRewardTurn(state, reward.kind), { afterSkill: true });
         this.storeCheckpoint(state.checkpoint, { retryOnce: true });
     }
 
     beginAction() {
-        if (this.gameState.phase !== 'energy' || !practiceAllows(this.gameState, 'begin')) return;
+        if (this.gameState.phase !== 'energy') return false;
         const landing = this.turnSystem.plannedLanding;
-        if (!this.turnSystem.beginAdventurerPhase()) return;
+        if (!this.turnSystem.beginAdventurerPhase()) return false;
         this.gameState.rewardReview?.acted(this.gameState);
         this.consumeRewardTurn();
         this.inputManager?.cancelTouch();
         // 配骰期的预演只作路标，必须亲自点格才消耗轻功。
         this.gameState.selectedTile = landing;
-        this.actionStartedAt = Date.now();
+        return true;
+    }
+
+    returnToOrigin() {
+        const state = this.gameState;
+        if (this.hidden || state.ui.dialog || state.ui.showHelpModal || !this.turnSystem.returnToOrigin()) return false;
+        this.inputManager?.cancelTouch();
+        this.saveBattleProgress();
+        this.audioManager?.play('click');
+        return true;
     }
 
     debugShrine(level, talisman = false) {
@@ -1665,20 +1812,13 @@ export default class Main {
             || !shrineAvailable(state, choice)) return false;
 
         const { player } = state;
-        let message;
-        if (choice === 'heal') {
-            player.hp = player.maxHp;
-            message = '灵葫回春 · 道行已恢复圆满！';
-        } else {
-            const [attribute, label] = shrineUpgrades[choice];
-            player[attribute] += 1;
-            message = `参悟古碑 · 本局${label}`;
-        }
+        const upgrade = shrineUpgrades[choice];
+        if (upgrade) player[upgrade.stat] += 1;
+        else player.hp = player.maxHp;
         this.audioManager?.play(choice === 'heal' ? 'heal' : 'upgrade');
         const floor = captureFloor(this.gameState, this.gameState.levelIndex + 1);
-        if (choice !== 'heal') floor.upgraded = shrineUpgrades[choice][0];
+        if (upgrade) floor.upgraded = upgrade.stat;
         this.enterFloor(floor);
-        if (this.gameState.checkpointSaved) this.eventBus.emit('TOAST_SHOW', { message, type: 'success' });
         return true;
     }
 
@@ -1890,7 +2030,7 @@ export default class Main {
 
     handleKeyDown(e) {
         this.framePacer?.wake();
-        if (this.hidden || !e || e.metaKey || e.ctrlKey || e.altKey || this.gameState.revisit?.wonAt != null) return;
+        if (defeatPlaying(this.gameState) || this.hidden || !e || e.metaKey || e.ctrlKey || e.altKey || this.gameState.revisit?.wonAt != null) return;
         if (this.gameState.ui.dialog) {
             e.preventDefault();
             if (e.repeat) return;
@@ -2056,12 +2196,6 @@ export default class Main {
                 }
                 return;
             }
-            if (phase === 'energy' && this.gameState.stats.turnsTaken === 1 && (key === 'ArrowUp' || key === 'ArrowRight')) {
-                e.preventDefault();
-                const { x, y } = this.gameState.player;
-                this.handleTileClick(key === 'ArrowRight' ? x + 1 : x, key === 'ArrowUp' ? y - 1 : y);
-                return;
-            }
             // 蝎子隔两格，方向键够不到。仅练习要求出剑时，让确认键命中金框里的妖物。
             if (phase === 'adventurer' && (key === 'Enter' || (key === ' ' && !e.fromHotkey))) {
                 const enemy = this.gameState.monsters.find(m => m.hp > 0 && practiceAllows(this.gameState, `tile:${m.x},${m.y}`));
@@ -2132,11 +2266,35 @@ export default class Main {
             return;
         }
 
+        if (phase === 'energy' || phase === 'adventurer') {
+            if (lower === 'z') {
+                e.preventDefault();
+                this.returnToOrigin();
+                return;
+            }
+            // 配骰时 A、W 仍是试配和降伏槽。方向键在两阶段都可走格或攻击相邻妖物。
+            const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+            const alias = phase === 'adventurer' && { w: 'ArrowUp', s: 'ArrowDown', a: 'ArrowLeft', d: 'ArrowRight' }[lower];
+            const delta = directions[alias || key];
+            if (delta) {
+                e.preventDefault();
+                const { player, ui } = this.gameState;
+                if (!player.isMoving && !ui.draggingDiceId) this.handleTileClick(player.x + delta[0], player.y + delta[1]);
+                return;
+            }
+            if (key === 'Enter' || key === ' ') {
+                e.preventDefault();
+                if (this.gameState.ui.draggingDiceId) this.inputManager?.cancelTouch();
+                else this.endTurn();
+                return;
+            }
+        }
+
         if (phase === 'energy') {
             this.gameState.ui.inspectionUntil = 0;
             if (lower === 't' && this.gameState.canRetryBarrier) {
                 e.preventDefault();
-                this.showDialog('retryBarrier');
+                this.requestRestart();
                 return;
             }
             if (this.gameState.ui.draggingDiceId && /^[123qweraf]$/.test(lower)) {
@@ -2179,39 +2337,12 @@ export default class Main {
                 return;
             }
 
-            if (key === 'Enter' || key === ' ') {
-                e.preventDefault();
-                this.beginAction();
-            }
             return;
         }
 
-        if (phase === 'adventurer') {
-            const dirMap = {
-                ArrowUp: [0, -1], w: [0, -1],
-                ArrowDown: [0, 1], s: [0, 1],
-                ArrowLeft: [-1, 0], a: [-1, 0],
-                ArrowRight: [1, 0], d: [1, 0]
-            };
-            const delta = dirMap[key] || dirMap[lower];
-            if (delta) {
-                e.preventDefault();
-                const tx = this.gameState.player.x + delta[0];
-                const ty = this.gameState.player.y + delta[1];
-                if (!this.gameState.player.isMoving) this.handleTileClick(tx, ty);
-                return;
-            }
-
-            if (lower === 'f') {
-                e.preventDefault();
-                this.useSkill();
-                return;
-            }
-
-            if (key === 'Enter' || key === ' ') {
-                e.preventDefault();
-                this.endTurn();
-            }
+        if (phase === 'adventurer' && lower === 'f') {
+            e.preventDefault();
+            this.useSkill();
             return;
         }
 
@@ -2232,6 +2363,7 @@ export default class Main {
                 && riddleResultButtons(this.gameState, this.gameState.ui.layout.endGame).alternate;
             const target = alternate ? 'riddle:' + this.gameState.riddle.id : resultTarget(this.gameState, key !== 'Escape');
             if (target === 'retry') this.restartCurrentClass();
+            else if (target === 'abandonRun') this.abandonRun();
             else if (target === 'choose') this.openMenu();
             else if (target === 'title') this.openMenu('title');
             else if (target === 'retryHome') this.retryHome();
@@ -2278,22 +2410,41 @@ export default class Main {
 
         const monster = this.gameState.monsters.find(m => m.x === gx && m.y === gy && m.hp > 0);
 
-        // 配骰阶段支持点击妖怪检视其射程与属性
-        if (this.gameState.phase === 'energy' || this.gameState.phase === 'rolling') {
+        const rules = this.turnSystem;
+        if (state.phase === 'rolling' || (state.phase === 'energy' && rules.allocationIssue)) {
+            // 尚未配齐时只看落点或敌情，不扣点、不用技能。
             if (monster) {
-                const ui = this.gameState.ui;
+                const ui = state.ui;
                 ui.inspectedMonsterId = inspectionTarget(state) === monster.id ? null : monster.id;
                 ui.inspectionUntil = ui.inspectedMonsterId ? Date.now() + 2600 : 0;
-                this.audioManager.play('click');
-            } else {
-                this.gameState.ui.inspectedMonsterId = null;
-                if (this.gameState.phase === 'energy') {
-                    const landing = this.turnSystem.plannedLanding;
-                    const sameTile = landing?.x === gx && landing?.y === gy;
-                    this.turnSystem.setLandingPreview(sameTile ? null : { x: gx, y: gy });
-                }
+                this.audioManager?.play('click');
+            } else if (state.phase === 'energy') {
+                rules.clearInspection();
+                const tile = rules.plannedLanding;
+                rules.setLandingPreview(tile?.x === gx && tile.y === gy ? null : { x: gx, y: gy });
             }
             return;
+        }
+
+        if (monster && isGuide(state.riddle, monster)) {
+            this.inspectAt(gx, gy);
+            this.eventBus?.emit('TOAST_SHOW', { message: '白标是引路人，须留他掌灯', type: 'info' });
+            return;
+        }
+        if (state.phase === 'energy') {
+            if (state.ui.draggingDiceId || isFadingAt(state, gx, gy)) return;
+            if (monster) {
+                if (!rules.canAttack(monster)) {
+                    this.inspectAt(gx, gy);
+                    return;
+                }
+            } else if (!rules.allocationMoves.some(t => t.x === gx && t.y === gy)) {
+                // 清场后仍可点击远处的阶梯，沿最短路线走完本轮的轻功。
+                if (!state.canTravel || gx !== state.exit.x || gy !== state.exit.y) return;
+                if (state.onStairs) return this._checkExitTileArrival();
+                if (!rules.allocationMoves.length) return;
+            }
+            if (!this.beginAction()) return;
         }
 
         if (this.gameState.phase !== 'adventurer') return;
@@ -2301,12 +2452,9 @@ export default class Main {
         if (monster) {
             this.gameState.ui.inspectedMonsterId = monster.id;
             this.gameState.ui.inspectionUntil = Date.now() + 2600;
-            if (isGuide(this.gameState.riddle, monster)) {
-                this.eventBus?.emit('TOAST_SHOW', { message: '白标是引路人，须留他掌灯', type: 'info' });
-                return;
-            }
             if (this.turnSystem.attackMonster(monster.id)) {
                 this.gameState.ui.inspectedMonsterId = null;
+                this.saveBattleProgress();
                 if (this.gameState.practice && monster.hp <= 0) this.completePractice();
                 if (this.gameState.revisit && monster.hp <= 0) this.journeys.collectEvidence();
             }
@@ -2405,14 +2553,23 @@ export default class Main {
         }
 
         const waypoints = [{ x: startX, y: startY }, ...path];
+        // 逻辑坐标先落地，存档记终点朝向。动画逐段转身，纯竖行沿用上一步朝向。
+        let facingLeft = p.facingLeft;
+        const facings = path.map(({ x }, i) => {
+            if (x !== waypoints[i].x) facingLeft = x < waypoints[i].x;
+            return facingLeft;
+        });
         const stepCount = path.length;
         const totalDuration = stepCount * PLAYER_STEP_DURATION;
 
         if (this.eventBus) {
             p.isMoving = true;
+            p.facingLeft = facings[0];
+            p.arrivalFacingLeft = facingLeft;
             p.visualX = startX;
             p.visualY = startY;
             let lastEmittedStep = -1;
+            this.saveBattleProgress();
 
             if (this.spriteAnimationManager && p.spriteId) {
                 this.spriteAnimationManager.playAnimation('player', p.spriteId, 'move', { duration: 75, loop: true });
@@ -2434,6 +2591,7 @@ export default class Main {
                     p.visualY = fromPt.y + (toPt.y - fromPt.y) * localT;
 
                     if (segIdx > lastEmittedStep) {
+                        p.facingLeft = facings[segIdx];
                         lastEmittedStep = segIdx;
                         this.eventBus.emit('AUDIO_SFX', { name: 'step' });
                         const ts = GameConfig.TILE_SIZE;
@@ -2447,6 +2605,8 @@ export default class Main {
                 },
                 onComplete: () => {
                     if (!p.isMoving || this.gameState.phase !== 'adventurer') return;
+                    p.facingLeft = facingLeft;
+                    delete p.arrivalFacingLeft;
                     p.visualX = gx;
                     p.visualY = gy;
                     p.isMoving = false;
@@ -2460,8 +2620,10 @@ export default class Main {
                 }
             });
         } else {
+            p.facingLeft = facingLeft;
             p.visualX = gx;
             p.visualY = gy;
+            this.saveBattleProgress();
             if (p.x === this.gameState.exit.x && p.y === this.gameState.exit.y) {
                 this._checkExitTileArrival();
             }
@@ -2521,9 +2683,10 @@ export default class Main {
 
     endTurn(confirmed = false) {
         if (this.gameState.revisit?.wonAt != null) return;
-        if (this.gameState.phase !== 'adventurer' || this.gameState.player.isMoving) return;
+        const { phase } = this.gameState;
+        if (!['energy', 'adventurer'].includes(phase) || this.gameState.player.isMoving || this.gameState.ui.draggingDiceId) return;
+        if (phase === 'energy' && this.turnSystem.allocationIssue) return;
         if (!practiceAllows(this.gameState, 'end')) return;
-        if (Date.now() - this.actionStartedAt < 320) return;
         const { ui, player, threatPreview } = this.gameState;
         if (ui.dialog || ui.showHelpModal) return;
         // 金框仍是计划，收剑只按脚下这一格结算。
@@ -2538,6 +2701,8 @@ export default class Main {
                 return;
             }
         }
+        // 取消确认后仍可改骰。只有确认结束时才固定尚未行动的配法，绝不代走金框。
+        if (phase === 'energy' && !this.beginAction()) return;
         this.gameState.selectedTile = null;
         this.turnSystem.executeEndTurn();
     }

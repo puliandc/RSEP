@@ -84,7 +84,7 @@ export function guideStep(state) {
     const assigned = slots.every((slot, i) => state.energyDice.some(d => d.assignedTo === slot && d.value === dice[i]));
     if (phase === 'energy') {
         if (!matchesFrame(frames[0], state)) return { kind: 'off', dice, reason: 'board' };
-        return { kind: assigned ? 'draw' : 'dice', dice };
+        if (!assigned) return { kind: 'dice', dice };
     }
     if (!assigned) return { kind: 'off', dice, reason: 'dice' };
     const frame = frames.find(f => matchesFrame(f, state));

@@ -289,7 +289,7 @@ export class ClassSystem {
                 this.addFlashEffect('#f5b942');
                 if (this.eventBus) {
                     this.eventBus.emit('AUDIO_SFX', { name: 'skill_cast' });
-                    this.eventBus.emit('TOAST_SHOW', { message: `【符箓】${candidate.value} 点入射程 · 拔剑前可撤`, type: 'special' });
+                    this.eventBus.emit('TOAST_SHOW', { message: `【符箓】${candidate.value} 点入射程 · 出剑前可撤`, type: 'special' });
                 }
                 return true;
             }

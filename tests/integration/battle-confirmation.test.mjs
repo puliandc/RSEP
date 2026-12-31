@@ -22,8 +22,7 @@ function battle(playerClass = 'swordMaster', hp = 1) {
     const key = (key, repeat = false) => game.handleKeyDown({ key, repeat, preventDefault() {} });
     const { primaryButton, skillButton, dialog } = state.ui.layout;
     function lock() {
-        tap(primaryButton);
-        game.actionStartedAt = Date.now() - 500;
+        game.beginAction();
         expect(state.phase).toBe('adventurer');
     }
     return { game, state, system, tap, key, lock, primaryButton, skillButton, dialog };
@@ -61,16 +60,22 @@ describe('保护不可撤销的战斗操作', () => {
         expect(state.ui.dialog).toBeNull();
     });
 
-    it('不会倒下时保持单击收剑，拔剑后快速连按不跳过行动', () => {
-        const { game, state, tap, primaryButton } = battle('swordMaster', 2);
+    it('不会倒下时单击结束回合，连按不会跳过下一轮，也不代走推荐格', () => {
+        const { state, tap, primaryButton } = battle('swordMaster', 2);
         tap(primaryButton);
-        tap(primaryButton);
-        expect(state.phase).toBe('adventurer');
-        game.actionStartedAt -= 400;
         tap(primaryButton);
         expect(state.phase).toBe('rolling');
-        expect(state.player.hp).toBe(1);
+        expect(state.player).toMatchObject({ x: 0, y: 5, hp: 1 });
         expect(state.ui.dialog).toBeFalsy();
+    });
+
+    it('尚未行动时取消致命确认，可以继续配骰', () => {
+        const { state, tap, primaryButton, dialog, system } = battle();
+        tap(primaryButton);
+        expect(state.ui.dialog?.kind).toBe('lethal');
+        tap(dialog.cancel);
+        expect(state.phase).toBe('energy');
+        expect(system.clearDieAssignment('d2')).toBe(true);
     });
 
     it('技能键和点击同样保护燃血，取消和重复确认均不多扣道行', () => {
@@ -154,7 +159,7 @@ describe('符箓先选再配，不擅自拿走护体', () => {
         expect(state.stats.skillsUsed).toBe(0);
     });
 
-    it('键盘选骰和手选闲骰都明确生效，只有拔剑才扣次数', () => {
+    it('键盘选骰和手选闲骰都明确生效，实际行动才扣次数', () => {
         const { state, tap, key, skillButton, primaryButton, game } = tower();
         tap(skillButton);
         key('Enter');

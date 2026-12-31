@@ -223,12 +223,67 @@ describe('短屏边缘点按', () => {
 });
 
 describe('键鼠与触控共用配骰状态', () => {
-    it('按住防御骰时键盘拔剑，松手不能撤回锁定的骰子', () => {
+    it('在青格按下时配骰未齐，键盘补齐后松手不误走，下一次轻点直接移动', () => {
+        const { state, touch, key } = setup();
+        const point = { x: 125, y: 630 };
+        key('2');
+        touch('touchstart', point);
+        key('w');
+        touch('touchend', point);
+        expect(state.phase).toBe('energy');
+        expect(state.player.y).toBe(5);
+        touch('touchstart', point);
+        touch('touchend', point);
+        expect(state.phase).toBe('adventurer');
+        expect(state.player.y).toBe(4);
+    });
+
+    it('配齐后长按只检视，同一只妖物再点一次才扣降伏和血', () => {
+        vi.useFakeTimers();
+        const { state, touch } = setup();
+        const monster = state.monsters[0];
+        Object.assign(monster, { x: 0, y: 3 });
+        state.turnSystem.updateMonsterIntents();
+        const point = { x: 125, y: 530 };
+        touch('touchstart', point);
+        vi.advanceTimersByTime(500);
+        touch('touchend', point);
+        expect(state.ui.inspectedMonsterId).toBe(monster.id);
+        expect(state.phase).toBe('energy');
+        expect(monster.hp).toBe(2);
+        touch('touchstart', point);
+        touch('touchend', point);
+        expect(state.phase).toBe('adventurer');
+        expect(monster.hp).toBe(1);
+        expect(state.turn.subjugationRemaining).toBe(1);
+    });
+
+    it('路径先直上再斜行，动画逐段转身，存档一开始就能取到落地朝向', () => {
+        vi.useFakeTimers();
+        const { state, game } = setup();
+        const rules = state.turnSystem;
+        state.player.facingLeft = true;
+        state.walls = [];
+        rules.assignOrSwapDie('d1', 'footwork');
+        game.handleTileClick(1, 3);
+        expect(state.player).toMatchObject({ x: 1, y: 3, isMoving: true, facingLeft: true, arrivalFacingLeft: false });
+        vi.advanceTimersByTime(170);
+        state.animationManager.update();
+        expect(state.player.facingLeft).toBe(false);
+        vi.advanceTimersByTime(170);
+        state.animationManager.update();
+        expect(state.player).toMatchObject({ isMoving: false, facingLeft: false });
+        expect(state.player.arrivalFacingLeft).toBeUndefined();
+        game.handleTileClick(0, 3);
+        expect(state.player.facingLeft).toBe(true);
+    });
+
+    it('按住防御骰时回车只取消拖放，不会结束回合或撤下骰子', () => {
         const { state, mouse, key, slots } = setup();
         mouse('mousedown', slots.goldenBell);
         expect(state.ui.draggingDiceId).toBe('d1');
         key('Enter');
-        expect(state.phase).toBe('adventurer');
+        expect(state.phase).toBe('energy');
         expect(state.ui.draggingDiceId).toBeNull();
         mouse('mouseup', slots.goldenBell);
         expect(state.energyDice[0].assignedTo).toBe('goldenBell');
@@ -307,7 +362,7 @@ describe('键鼠与触控共用配骰状态', () => {
         expect(state.ui.inspectedMonsterId).toBeNull();
     });
 
-    it.each([1, 2])('鼠标按键 %i 既不能拔剑也不能提前结束左键拖放', button => {
+    it.each([1, 2])('鼠标按键 %i 既不能结束回合也不能提前结束左键拖放', button => {
         const { state, mouse, slots } = setup();
         mouse('mousedown', state.ui.layout.primaryButton, button);
         expect(state.phase).toBe('energy');

@@ -188,7 +188,7 @@ export class GameState {
     }
 
     get canRecoverAtShrine() {
-        return !this.fixedBattle && this.phase === 'game_over' && !!this.checkpoint?.upgraded
+        return !!this.caseId && !this.fixedBattle && this.phase === 'game_over' && !!this.checkpoint?.upgraded
             && this.checkpoint.hp < this.player.maxHp;
     }
 
@@ -202,7 +202,7 @@ export class GameState {
     }
 
     get canRevive() {
-        return !this.fixedBattle && this.phase === 'game_over' && this.rewardReady
+        return !!this.caseId && !this.fixedBattle && this.phase === 'game_over' && this.rewardReady
             && !!this.checkpoint && !this.checkpoint.reviveUsed;
     }
 

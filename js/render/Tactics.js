@@ -45,8 +45,8 @@ function needsLamp({ riddle, player }) {
 function riddleClearTip(state) {
     if (state.phase === 'monster_move') return ['已收剑', '等待本回合结算'];
     if (state.player.isMoving) return ['移步中', '站到灯上再收剑'];
-    if (!needsLamp(state)) return [state.riddle.lamp ? '已站在灯上' : '妖物已清', '点「收剑结束」过关'];
-    if (state.phase !== 'adventurer') return ['妖物已清', '把大骰分给轻功，拔剑后走向灯'];
+    if (!needsLamp(state)) return [state.riddle.lamp ? '已站在灯上' : '妖物已清', '点「结束回合」过关'];
+    if (state.phase !== 'adventurer') return ['妖物已清', '把大骰分给轻功，配齐走向灯'];
     if (lampStep(state)) {
         return ['灯在青格内', '点灯格走过去，再收剑'];
     }
@@ -252,7 +252,7 @@ function pauseTip(state, reserve) {
 function barrierTip({ turn, canRetryBarrier }) {
     const { minimum, max } = turn.barrier;
     return [`进退至少${minimum}轻功，最多${max}`,
-        canRetryBarrier ? '重投无解 · 可免费重试' : '只剩1道行，满骰也难脱身'];
+        canRetryBarrier ? '重投无解 · 可看广告重开' : '只剩1道行，满骰也难脱身'];
 }
 
 function patientTurnTip(state, canBreak) {
@@ -438,14 +438,15 @@ function battleTip(state) {
             }
             if (landing?.escapeDie) return [`金框${risk} · 留退路`, `下轮轻功骰${landing.escapeDie}点可避开合击`];
             return [`守势 · ${tile ? '金框' : '原地'}${risk}`,
-                tile ? '未出剑预演 · 拔剑后点金框'
-                    : plan.showingAlternate && plan.primaryStrike?.trade ? '安全等骰，可换回进攻' : '未出剑预演 · 点青格可改'];
+                tile ? '点金框移动，也能走别格'
+                    : plan.showingAlternate && plan.primaryStrike?.trade ? '安全等骰，可换回进攻' : '点青格移动，点妖物出剑'];
         }
     }
-    if (turnSystem.plannedLanding) return ['正在预演落点', '再点同一格取消'];
+    if (turnSystem.plannedLanding) return energyDice.every(d => d.assignedTo)
+        ? ['点金框移动', '也可点其他青格或妖物'] : ['正在预演落点', '再点同一格取消'];
     if (energyDice.every(d => d.assignedTo)) {
         if (!turnSystem.allocationMoves.length) return ['无可达落点', '可换骰或原地出招'];
-        return openingHint(state) || ['点青格预演走位', '看上方预伤再拔剑'];
+        return openingHint(state) || ['点青格移动，点妖物出剑', '出剑前可返回起点改骰'];
     }
     return ['先点骰，再点属性槽', '也可直接拖入槽内'];
 }
@@ -488,7 +489,7 @@ function drawAuto(ctx, rect, comparison, hp) {
     const label = !comparison ? '一键配骰' : !canSwitch ? '已配妥' : alternate ? (comparison.seal && !comparison.primaryLanding ? '回原地' : '换回原配')
         : comparison.seal ? '试借印' : rescue ? '试脱险' : costly && gain ? '试加' + gain : guard ? '试守势' : reason?.hits > 1 ? '试连斩'
         : reason ? (reason.tier === 2 ? '试斩妖' : '试破防') : '试加' + gain;
-    const subLabel = !comparison ? '可再调整' : !canSwitch ? '可拔剑'
+    const subLabel = !comparison ? '可再调整' : !canSwitch ? '可行动'
         : comparison.seal ? alternate ? (comparison.primaryLanding ? '回到进路' : '原地守势') : comparison.seal.replace('下回合', '')
         : costly ? alternate ? '原配' + risk(originalLoss) : '预演' + risk(comparison.alternateLoss)
         : alternate ? (guard ? '当前守势' : reason?.stop ? '留降伏' : gain ? '已加' + gain : '脱险走法')
@@ -523,7 +524,7 @@ export function drawActionStrip({ ctx, state }, layout, next) {
     if (retry) {
         drawAction(ctx, auto, '重来', { primary: false, enabled: !state.player.isMoving, fontSize: 29 });
     } else if (showAuto && state.practice) {
-        const correct = next?.target === 'begin';
+        const correct = next?.target?.startsWith('tile:');
         const label = correct ? '已配妥' : state.stats.turnsTaken === 2 ? '试配一次' : '帮我配骰';
         drawAction(ctx, auto, label, { primary: false, enabled: !correct, fontSize: 27 });
     } else if (showAuto) drawAuto(ctx, auto, state.turnSystem.diceComparison, state.player.hp);

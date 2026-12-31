@@ -119,19 +119,10 @@ function prepareFirstMove({ state, tap, drag, tick }) {
 function startFirstMove(session) {
     prepareFirstMove(session);
     const { state, tap } = session;
-    const { primaryButton } = state.ui.layout;
-    tap(primaryButton);
-    expect(state.phase).toBe('energy');
-    tap(tile(0, 4));
     expect(state.threatPreview.predictedDamage).toBe(1);
-    expect(state.turnSystem.plannedLanding.threat.predictedDamage).toBe(0);
-    tap(primaryButton);
-    expect(state.selectedTile).toMatchObject({ x: 0, y: 4 });
-    expect(state.player.y).toBe(5);
-    tap(tile(1, 5));
-    expect(state.player.x).toBe(0);
-    expect(state.turn.footworkRemaining).toBe(2);
     tap(tile(0, 4));
+    expect(state.threatPreview.predictedDamage).toBe(0);
+    expect(state.turn.footworkRemaining).toBe(0);
     expect(state.player.isMoving).toBe(true);
 }
 
@@ -160,9 +151,8 @@ function startThirdRound(session) {
     startFirstMove(session);
     endRound(session);
     expect(state.player.hp).toBe(6);
-    const { autoAssignBtn, primaryButton } = state.ui.layout;
+    const { autoAssignBtn } = state.ui.layout;
     tap(autoAssignBtn);
-    tap(primaryButton);
     tap(tile(0, 3));
     tick(200);
     tap(tile(2, 1));
@@ -174,11 +164,10 @@ function startThirdRound(session) {
 function finishPractice(session) {
     const { state, tap, tick, drag } = session;
     startThirdRound(session);
-    const { primaryButton, dice, slots } = state.ui.layout;
+    const { dice, slots } = state.ui.layout;
     drag(dice.d3, slots.footwork);
     drag(dice.d2, slots.subjugation);
     drag(dice.d1, slots.goldenBell);
-    tap(primaryButton);
     tap(tile(0, 2));
     tick(200);
     expect(state.threatPreview.predictedDamage).toBe(1);
@@ -248,7 +237,7 @@ describe('三回合练习与正式进度隔离', () => {
         const { game, state, contact } = session;
         const { slots } = state.ui.layout;
         ['footwork', 'subjugation', 'goldenBell'].forEach((slot, i) => game.turnSystem.assignDieToSlot('d' + order[i], slot));
-        for (let n = 0; n < 2 && practiceHint(state).target !== 'begin'; n++) {
+        for (let n = 0; n < 2 && practiceHint(state).target !== 'tile:0,2'; n++) {
             const before = practiceHint(state);
             const source = before.target.slice(5);
             expect(before.reason).toContain('按住');
@@ -260,7 +249,7 @@ describe('三回合练习与正式进度隔离', () => {
             contact('touchmove', slots[destination]);
             contact('touchend', slots[destination]);
         }
-        expect(practiceHint(state).target).toBe('begin');
+        expect(practiceHint(state).target).toBe('tile:0,2');
     });
 
     it.each(['touch', 'key'])('第二回合一步接剑 %s 只能选金框妖物，落地后结算', input => {
@@ -269,7 +258,6 @@ describe('三回合练习与正式进度隔离', () => {
         startFirstMove(session);
         endRound(session);
         tap(state.ui.layout.autoAssignBtn);
-        tap(state.ui.layout.primaryButton);
         tap(tile(0, 3));
         expect(state.player.isMoving).toBe(true);
         if (input === 'key') session.game.handleKeyDown({ key: 'Enter', preventDefault() {} });
@@ -304,9 +292,9 @@ describe('三回合练习与正式进度隔离', () => {
         });
     });
 
-    it('配齐才同时标出两格。预演可以取消或改选，只有免伤格能拔剑', () => {
+    it('配齐才同时标出两格。走错能返回，只有免伤格能结束回合', () => {
         const session = setup(savedFloor());
-        const { state, tap, expectProgressUntouched } = session;
+        const { state, tap, tick, expectProgressUntouched } = session;
         prepareFirstMove(session);
         const { primaryButton, topButtons } = state.ui.layout;
         const { turnSystem } = state;
@@ -318,30 +306,31 @@ describe('三回合练习与正式进度隔离', () => {
             moveTo(x, y) { corners.push({ x, y }); }
         }, { get: (obj, key) => obj[key] ?? (() => {}) });
         const renderer = { state, ctx };
-        const focused = rect => corners.some(p => p.x >= rect.x && p.x <= rect.x + rect.w
-            && p.y >= rect.y && p.y <= rect.y + rect.h);
+        const focused = rect => corners.some(p => p.x >= rect.x - 8 && p.x <= rect.x + rect.w + 8
+            && p.y >= rect.y - 8 && p.y <= rect.y + rect.h + 8);
         const hint = practiceHint(state);
-        expect(hint.target).toBe('preview');
+        expect(hint.target).toBe('choice');
         expect(hint.action).toMatch(/青格.*免伤/);
         expect(hint.action).not.toMatch(/上方|右方|↑|→/);
         expect(practiceHint(state, true).action).toMatch(/↑.*→/);
         drawPracticeFocus(renderer, hint);
         expect([focused(above), focused(right)]).toEqual([true, true]);
         tap(right);
-        expect(turnSystem.plannedLanding.threat).toMatchObject({ totalAttack: 8, defense: 7, predictedDamage: 1 });
+        tick(200);
+        expect(state.threatPreview).toMatchObject({ totalAttack: 8, defense: 7, predictedDamage: 1 });
         expect(practiceHint(state).reason).toMatch(/合击 8.*护体 7.*损 1/);
+        expect(practiceHint(state).target).toBe('return');
         drawPracticeFocus(renderer, practiceHint(state));
-        expect([focused(above), focused(right)]).toEqual([true, false]);
+        expect(focused(state.ui.layout.returnBtn)).toBe(true);
         tap(primaryButton);
+        expect(state.phase).toBe('adventurer');
+        tap(state.ui.layout.returnBtn);
         expect(state.phase).toBe('energy');
-        tap(right);
-        expect(turnSystem.plannedLanding).toBeNull();
-        tap(above);
-        expect(turnSystem.plannedLanding.threat).toMatchObject({ totalAttack: 4, defense: 7, predictedDamage: 0 });
-        expect(practiceAllows(state, 'begin')).toBe(true);
-        tap(right);
-        expect(practiceAllows(state, 'begin')).toBe(false);
         expect(state.player).toMatchObject({ x: 0, y: 5, hp: 6, isMoving: false });
+        tap(above);
+        tick(200);
+        expect(state.threatPreview).toMatchObject({ totalAttack: 4, defense: 7, predictedDamage: 0 });
+        expect(practiceAllows(state, 'end')).toBe(true);
         expect(state.stats.turnsTaken).toBe(1);
         tap(topButtons.menu);
         expect(state.phase).toBe('title');
@@ -350,35 +339,34 @@ describe('三回合练习与正式进度隔离', () => {
         expectProgressUntouched();
     });
 
-    it('方向键也能比较和撤回。拔剑后只显示能走的格子，键盘可独立斩妖并回到原存档', () => {
+    it('方向键直接移动，Z 返回起点，键盘可独立斩妖并回到原存档', () => {
         const { game, state, tick, expectProgressUntouched } = setup(savedFloor());
         const press = (...keys) => keys.forEach(key => game.handleKeyDown({ key, preventDefault() {} }));
         press('t');
         tick(600);
         press('1', 'e', '2', 'w', 'ArrowUp');
         expect(state.turnSystem.plannedLanding).toBeNull();
-        press('3', 'q', 'ArrowRight', 'Enter');
+        press('3', 'q', 'ArrowRight');
+        tick(200);
+        expect(state.phase).toBe('adventurer');
+        expect(state.threatPreview.predictedDamage).toBe(1);
+        press('z');
         expect(state.phase).toBe('energy');
-        expect(state.turnSystem.plannedLanding.threat.predictedDamage).toBe(1);
-        press('ArrowUp', 'ArrowUp');
-        expect(state.turnSystem.plannedLanding).toBeNull();
-        press('ArrowUp', 'Enter', 'ArrowRight');
-        expect(state.player.isMoving).toBe(false);
         const ctx = new Proxy({}, { get: () => () => {} });
         const moves = Renderer.prototype.drawReachableTiles.call({ state, ctx });
-        expect(moves).toMatchObject([{ x: 0, y: 4, cost: 2 }]);
+        expect(moves).toHaveLength(2);
         press('ArrowUp');
         tick(400);
         press(' ');
         advanceMonsters(state, tick);
-        press('a', 'Enter', 'ArrowUp');
+        press('a', 'ArrowUp');
         tick(400);
         expect(practiceHint(state, true).action).toContain('Enter');
         press('Enter');
         expect(state.monsters[0].hp).toBe(1);
         press('Enter');
         advanceMonsters(state, tick);
-        press('1', 'e', '2', 'w', '3', 'q', 'Enter', 'ArrowUp');
+        press('1', 'e', '2', 'w', '3', 'q', 'ArrowUp');
         tick(400);
         press(' ');
         expect(state.practice.finishedAt).toBe(Date.now());
@@ -403,12 +391,12 @@ describe('三回合练习与正式进度隔离', () => {
         expect(practiceHint(state)).toMatchObject({ target: 'slot:subjugation', action: expect.stringContaining('差 1') });
         expect(practiceHint(state).action).toContain('斩后合击 4');
         expect(practiceHint(state).reason).toMatch(/降伏.*4.*拖到护体/);
-        expect(practiceAllows(state, 'begin')).toBe(false);
+        expect(practiceAllows(state, 'tile:0,2')).toBe(false);
         expect(rules.autoAssignDice()).toBe(true);
         expect(state.turn).toMatchObject({ footworkTotal: 2, subjugationTotal: 4, goldenBellTotal: 5 });
         expect(state.threatPreview).toMatchObject({ totalAttack: 8, predictedDamage: 1 });
         expect(practiceHint(state).reason).toMatch(/斩后.*4.*护体 5.*免伤/);
-        expect(practiceHint(state).target).toBe('begin');
+        expect(practiceHint(state).target).toBe('tile:0,2');
         expect(practiceAllows(state, 'auto')).toBe(false);
         game.beginAction();
         expect(state.phase).toBe('adventurer');
@@ -427,7 +415,7 @@ describe('三回合练习与正式进度隔离', () => {
         const message = lines.join('\n');
         expect(message).toMatch(/合击.*8.*4/);
         expect(message).toMatch(/护体 5.*免伤/);
-        expect(message).toMatch(/主卷.*拔剑.*有预伤/);
+        expect(message).toMatch(/配齐直接走.*出剑前可返回起点改骰/);
         expect(message).toContain('清场后点阶梯');
         expect(practiceAllows(state, 'end')).toBe(false);
     });
@@ -523,7 +511,7 @@ describe('三回合练习与正式进度隔离', () => {
         expect(state.phase).toBe('energy');
         drag(slots.footwork, slots.subjugation);
         expect(state.turn.subjugationTotal).toBe(4);
-        tap(primaryButton);
+        tap(tile(0, 3));
         expect(state.phase).toBe('adventurer');
     });
 
@@ -593,8 +581,6 @@ describe('四门试招与主卷隔离', () => {
         drag(dice.d1, slots.goldenBell);
         drag(dice.d2, slots.subjugation);
         drag(dice.d3, slots.footwork);
-        expect(schoolHint(state).target).toBe('begin');
-        tap(primaryButton);
         expect(schoolHint(state).target).toBe('tile:0,3');
         tap(tile(0, 3));
         tick(500);
@@ -606,7 +592,6 @@ describe('四门试招与主卷隔离', () => {
         drag(dice.d1, slots.subjugation);
         drag(dice.d2, slots.footwork);
         drag(dice.d3, slots.goldenBell);
-        tap(primaryButton);
         expect(schoolHint(state).target).toBe('tile:2,5');
         tap(tile(2, 5));
         expect(state.phase).toBe('school_win');
@@ -643,14 +628,13 @@ describe('四门试招与主卷隔离', () => {
 
     it('茅山从符箓面板可达一剑斩龙，重来后也可走两格再斩', () => {
         const { tap, drag, tick, state, expectProgressUntouched } = trial('maoshanDaoist');
-        const { skillButton, dice, slots, dialog, primaryButton, practiceEnd } = state.ui.layout;
+        const { skillButton, dice, slots, dialog, practiceEnd } = state.ui.layout;
         tap(skillButton);
         expect(state.ui.dialog.kind).toBe('talisman');
         tap(dialog.talisman.rows[1]);
         expect(state.turn.range).toBe(5);
         drag(dice.d1, slots.subjugation);
         drag(dice.d3, slots.goldenBell);
-        tap(primaryButton);
         expect(schoolHint(state).target).toBe('tile:5,0');
         tap(tile(5, 0));
         tick(600);
@@ -659,8 +643,6 @@ describe('四门试招与主卷隔离', () => {
         drag(dice.d3, slots.range);
         drag(dice.d1, slots.subjugation);
         drag(dice.d2, slots.footwork);
-        expect(schoolHint(state).target).toBe('begin');
-        tap(primaryButton);
         expect(schoolHint(state).target).toBe('tile:5,3');
         tap(tile(5, 3));
         tick(400);

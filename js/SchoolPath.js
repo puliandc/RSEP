@@ -102,7 +102,9 @@ export function schoolStep(state) {
         if (!same(afterSkill)) return off;
         if (sword && skill !== state.swordMasterArmed) return { kind: 'skill' };
         if (energyDice.some((d, i) => d.value !== afterSkill.hand[i])) return off;
-        return { kind: 'dice', dice };
+        // 符箓在第一次实际行动时才扣次数。配齐后直接提示该轮第一步。
+        const assigned = energyDice.every(d => dice[slots.indexOf(d.assignedTo)] === d.value);
+        return assigned ? frames[0].action : { kind: 'dice', dice };
     }
     if (!energyDice.every(d => dice[slots.indexOf(d.assignedTo)] === d.value)) return off;
     const frame = frames.find(f => same(f) && f.speed === turn.footworkRemaining && f.power === turn.subjugationRemaining);

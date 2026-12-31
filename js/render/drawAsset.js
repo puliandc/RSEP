@@ -45,11 +45,11 @@ export function drawFrames(ctx, frames, index, x, y, size) {
     return false;
 }
 
-export function drawSprite(ctx, manager, entity, x, y, size) {
+export function drawSprite(ctx, manager, entity, x, y, size, facingLeft) {
     const frame = manager.getCurrentFrame(entity, x, y);
     if (!frame) return false;
     const state = manager.animations?.get(entity);
-    const mirror = state?.mirror && ctx.scale && ctx.translate && ctx.save && ctx.restore;
+    const mirror = (facingLeft ?? state?.mirror) && ctx.scale && ctx.translate && ctx.save && ctx.restore;
     if (mirror) ctx.save();
     try {
         if (mirror) {

@@ -33,5 +33,7 @@ export function riddleGoal({ riddle, monsters, player, stats }) {
 // 与实际行走共用寻路结果。斜走、障碍、仍然存活的引路人都可能改变可达范围。
 export function lampStep(state) {
     const lamp = state.riddle?.lamp;
-    return lamp && state.phase === 'adventurer' ? state.turnSystem.findPathTo(lamp.x, lamp.y) : null;
+    if (!lamp) return null;
+    if (state.phase === 'energy') return state.turnSystem.allocationMoves.find(t => t.x === lamp.x && t.y === lamp.y) || null;
+    return state.phase === 'adventurer' ? state.turnSystem.findPathTo(lamp.x, lamp.y) : null;
 }

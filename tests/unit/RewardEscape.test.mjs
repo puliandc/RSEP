@@ -61,7 +61,7 @@ it.each([6, 10])('第 %i 层有假想斩后生路，但走到出剑处再撤回�
     expect(before()).toBe(snapshot);
     expect(rules.diceComparison).toBe(comparison);
     expect(result).toMatchObject({ hopeless: true, highlight: false });
-    expect(result.detail).toContain('免费重试');
+    expect(result.detail).toContain('重投也无法避开致命合击');
     expect(state.checkpoint.rerollUsed).toBe(false);
 });
 

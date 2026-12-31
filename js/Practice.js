@@ -65,21 +65,6 @@ function teachDice(state) {
     return null;
 }
 
-function compareSteps(state, shortcuts) {
-    const here = state.threatPreview;
-    const there = state.turnSystem.plannedLanding?.threat;
-    if (!there) {
-        return hint('preview', shortcuts ? '点青格或按 ↑、→，找免伤格' : '点任一青格，找出免伤的位置',
-            `原地损 ${here.predictedDamage}。预演不耗轻功，随时可改`);
-    }
-    if (there.predictedDamage > 0) {
-        return hint('preview', '两只蝎子都够得着，试试另一格',
-            `合击 ${there.totalAttack} 高于护体 ${there.defense}，仍损 ${there.predictedDamage} 点道行`);
-    }
-    return hint('begin', '避开了一只！点「拔剑破阵」',
-        `合击从 ${here.totalAttack} 降到 ${there.totalAttack}，护体 ${there.defense} 能免伤`);
-}
-
 // 只推导下一条提示。掷骰、寻路、出招、妖物移动和结算全部走正式回合逻辑。
 export function practiceHint(state, shortcuts = false) {
     const { practice, phase, player, stats } = state;
@@ -98,9 +83,10 @@ export function practiceHint(state, shortcuts = false) {
     if (phase === 'energy') {
         const allocation = teachDice(state);
         if (allocation) return allocation;
-        if (round === 1) return compareSteps(state, shortcuts);
+        if (round === 1) return hint('choice', shortcuts ? '按 ↑ 或 →，找出免伤的青格' : '点一个青格，找出免伤的位置',
+            '直接走过去，走错可以点「返回起点」');
         const reason = round === 2 ? '轻功 2 走一步，降伏 4 斩一剑' : '斩后合击降到 4，护体 5 能免伤';
-        return hint('begin', '点「拔剑破阵」锁定配骰', reason);
+        return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : '点金框向上走一格，靠近蝎子', reason);
     }
     if (phase !== 'adventurer') {
         return hint(null, '群妖行动中', '妖物先移动，再把能命中的攻击相加');
@@ -108,9 +94,13 @@ export function practiceHint(state, shortcuts = false) {
     if (state.ui.strikeOnArrival) return hint(null, '已锁定蝎子，落地出剑', '只出一剑，走完再扣降伏');
     const attackReady = player.y === y && round > 1 && scorpion?.hp > 3 - round;
     if (player.isMoving && !attackReady) return hint(null, '移步中', '直走一格耗 2 点轻功，斜走耗 3 点');
+    if (round === 1 && player.x === 1) {
+        const { totalAttack, defense, predictedDamage } = state.threatPreview;
+        return hint('return', '点「返回起点」，试试另一格',
+            `合击 ${totalAttack} 高于护体 ${defense}，仍损 ${predictedDamage} 点道行`);
+    }
     if (player.y !== y) {
-        const move = round === 1 ? '再点金框格，走到预演位置' : '向上走一格，靠近蝎子';
-        return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : move,
+        return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : '向上走一格，靠近蝎子',
             round === 1 ? '点青格移动，直走耗 2，斜走耗 3' : '射程是 2 格，斜向也能出剑');
     }
     if (attackReady) {
@@ -118,8 +108,8 @@ export function practiceHint(state, shortcuts = false) {
         return hint(`tile:${scorpion.x},${scorpion.y}`, shortcuts ? '点金框蝎子或按 Enter 出剑' : attack,
             round === 2 ? '出一剑耗 4 点降伏，削去 1 点血' : '它倒下就不能还手，合击会从 8 降到 4');
     }
-    return round === 1 ? hint('end', '点「收剑结束」，看蝎子行动', '合击 4 低于护体 7，这回合不损道行')
-        : hint('end', '收剑，准备下一回合', '合击 8 ÷ 护体 6，舍去小数损 1 点');
+    return round === 1 ? hint('end', '点「结束回合」，看蝎子行动', '合击 4 低于护体 7，这回合不损道行')
+        : hint('end', '点「结束回合」', '合击 8 ÷ 护体 6，舍去小数损 1 点');
 }
 
 export function practiceAllows(state, token) {
@@ -129,15 +119,17 @@ export function practiceAllows(state, token) {
     const next = practiceHint(state);
     if (!next || !token) return false;
     if (token === next.target) return true;
+    if (token === 'return') return state.turnSystem.canReturnToOrigin;
     if (state.phase !== 'energy') return false;
     if (state.stats.turnsTaken > 1) {
-        // 练习的试配只用来求助。已能拔剑时防止连续点按或快捷键切换到不达标的备用配法。
-        if (token === 'auto') return next.target !== 'begin';
-        return /^(drag:|slot:|recall:)/.test(token) || token === 'tile:0,' + (5 - state.stats.turnsTaken);
+        // 配错时仍可换骰。未配齐可以预演，配齐后只有达标配法才能直接移动。
+        if (token === 'auto') return !next.target?.startsWith('tile:');
+        return /^(drag:|slot:|recall:)/.test(token) || (state.energyDice.some(d => !d.assignedTo)
+            && token === 'tile:0,' + (5 - state.stats.turnsTaken));
     }
     const index = state.energyDice.findIndex(die => !die.assignedTo);
     if (index < 0) {
-        // 配齐后可以反复对照或取消预演。拔剑仍只在预伤为零时放行。
+        // 两个方向都能实际移动。走错后只教返回，不让玩家带伤结束。
         return state.turnSystem.allocationMoves.some(tile => token === `tile:${tile.x},${tile.y}`);
     }
     return token === 'drag:' + state.energyDice[index].id || token === 'slot:' + firstSlots[index];

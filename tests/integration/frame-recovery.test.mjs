@@ -110,9 +110,9 @@ describe('图片失效时同帧降级，下一帧照常调度', () => {
 
     it.each([
         ['banner_shrine', 'between_levels', '第 1 层告捷'],
-        ['banner_gameover', 'game_over', '御剑师 · ' + GameConfig.TEXT.GAME_OVER],
+        ['banner_gameover', 'game_over', GameConfig.TEXT.GAME_OVER],
         ['banner_victory', 'victory', '御剑师 · ' + GameConfig.TEXT.VICTORY]
-    ])('%s 横幅失效使用文字', (key, phase, fallback) => {
+    ])('%s 横幅失效仍保留标题', (key, phase, fallback) => {
         const { loader, frame, main, attempts } = setup(phase);
         const image = broken();
         loader.setSingleImage(key, image);

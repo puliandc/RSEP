@@ -187,7 +187,7 @@ it('手机端只在拿骰时显示可能值，松手前能读到被换出的骰�
     const { words, text } = screen(state);
     expect(text).toEqual(expect.arrayContaining(['原地损1', '可破防4', '11个落点']));
     expect(words.filter(w => w.value === '→')).toHaveLength(3);
-    expect(words.find(w => w.value === '拔剑破阵').font).toContain('36px');
+    expect(words.find(w => w.value === '结束回合').font).toContain('36px');
     state.ui.selectedDiceId = null;
     expect(screen(state).text).not.toContain('→');
     state.turnSystem.assignOrSwapDie('d2', 'footwork');

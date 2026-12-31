@@ -46,11 +46,11 @@ describe('清场后前往阶梯', () => {
     it('封印、练习、灯下残局都不可用，保留手动按钮', () => {
         const { state, game, action } = battle();
         state.monsters[0].hp = 1;
-        expect(action()).toBe('begin');
+        expect(action()).toBeNull();
         expect(game.startTravel()).toBe(false);
         state.monsters[0].hp = 0;
         state.riddle = { id: 1 };
-        expect(action()).toBe('begin');
+        expect(action()).toBeNull();
         expect(game.startTravel()).toBe(false);
         state.riddle = null;
         state.practice = {};
@@ -60,7 +60,7 @@ describe('清场后前往阶梯', () => {
         const hand = state.ui.layout.rerollBtn;
         expect(game.getTouchTarget(hand.x + 12, hand.y + 12)).toBeNull();
         game.turnSystem.autoAssignDice();
-        expect(game.getTouchTarget(hand.x + 12, hand.y + 12)).toBe('begin');
+        expect(game.getTouchTarget(hand.x + 12, hand.y + 12)).toBe('end');
     });
 
     it('以最高点赶路，不花符箓，保持逐步移动和统计，抵达才弹出古祠', () => {

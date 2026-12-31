@@ -28,7 +28,7 @@ function opening(floor, values, attributes = {}) {
 
 describe('主卷开局从练习转到手配', () => {
     it('首层上移一格避开一只；满手小骰不许诺免伤', () => {
-        expect(openingHint(opening(1, [1, 4, 6]))).toEqual(['点正上方第1格预演', '合击8→4，免伤']);
+        expect(openingHint(opening(1, [1, 4, 6]))).toEqual(['点正上方第1格移动', '合击8→4，免伤']);
         expect(openingHint(opening(1, [1, 2, 3]))[1]).toBe('合击8→4，损1点');
         expect(openingHint(opening(1, [1, 1, 1]))[1]).toBe('合击8→4，损2点');
     });

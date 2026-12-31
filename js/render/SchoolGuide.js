@@ -24,7 +24,7 @@ const lessons = {
 const takeaways = {
     swordMaster: ['护身的 6 点，下一手用来破甲。', '收剑前蓄势，最高余点留作金骰。'],
     xingtianWarrior: ['先燃血，剩 1 道行再免费重投。', '实战重投看运气，先算能否活下来。'],
-    maoshanDaoist: ['舍去一槽，用符箓换射程。', '符骰也能撤回，拔剑后才用掉机会。'],
+    maoshanDaoist: ['舍去一槽，用符箓换射程。', '出剑前返回起点，仍能收回符箓。'],
     geomancer: ['先斩近妖，腾出一步再斩远妖。', '风水术每层一次，实战重投看运气。']
 };
 
@@ -41,12 +41,12 @@ function finishingMove(state, step) {
     if (!foes.length || turn.subjugationTotal < cost) return null;
     if (school.classId === 'geomancer') {
         // 两只飞头在同一列，斩近妖后再走一步即可够到远妖。
-        return turn.footworkTotal >= 2 ? cue('begin', '点拔剑破阵', '降伏够出两剑') : null;
+        return turn.footworkTotal >= 2 ? advance(state, step) : null;
     }
     if (foes.length !== 1) return null;
-    if (turnSystem.getMonstersInRange().length) return cue('begin', '点拔剑破阵', '原地就能斩妖');
+    if (turnSystem.getMonstersInRange().length) return advance(state, step);
     const hit = turnSystem.allocationMoves.some(tile => turnSystem.getMonstersInRange(tile).length);
-    return hit ? cue('begin', '点拔剑破阵', '靠近再出剑') : null;
+    return hit ? advance(state, step) : null;
 }
 
 function prepare(state, step) {
@@ -76,7 +76,7 @@ function prepare(state, step) {
     if (!lesson) return null;
     const [values, tip] = lesson;
     const die = diceCue(state, values);
-    return die ? cue(die.target, die.body, tip) : cue('begin', '点拔剑破阵', tip);
+    return die ? cue(die.target, die.body, tip) : advance(state, step);
 }
 
 function advance(state, step) {
@@ -101,7 +101,7 @@ function advance(state, step) {
         return cue('end', `收剑将损 ${loss} 道行`, state.player.hp - loss === 1 ? '下轮可免费重投' : '留意蝎子的反击');
     }
     // 只指向可走且能出剑的落点，花费及视线交给战斗系统判断。
-    const tiles = turnSystem.getReachableTiles();
+    const tiles = state.phase === 'energy' ? turnSystem.allocationMoves : turnSystem.getReachableTiles();
     const canHit = tile => turnSystem.getMonstersInRange(tile).some(m => turn.subjugationRemaining >= m.defense);
     const landing = tiles.find(tile => tile.x === state.player.x && canHit(tile)) || tiles.find(canHit);
     if (!landing) return cue('trial', '余点不足', '重来，换个配法');
@@ -130,13 +130,13 @@ function pairHint(state) {
     if (action.kind === 'skill') return pairSkill(state);
     if (action.kind === 'dice') {
         const die = diceCue(state, action.dice);
-        if (!die) return cue('begin', '点拔剑破阵', '跟着金框走');
+        if (!die) return null;
         return cue(die.target, die.body, action.dice[3] ? `射程配${action.dice[3]} · 用符箓` : '可点选，也能拖放');
     }
     if (action.kind === 'end') {
         const loss = state.threatPreview.predictedDamage;
         const hold = state.swordMasterArmed;
-        return cue('end', hold ? `收剑留${getSwordReserveValue(state.turn)}点金骰` : '点收剑结束',
+        return cue('end', hold ? `收剑留${getSwordReserveValue(state.turn)}点金骰` : '点「结束回合」',
             loss ? `本轮损${loss} · 余${state.player.hp - loss}` : '收剑免伤',
             hold ? '余点已经留好，收剑把金骰带到下轮' : '这一步留在原地，等妖物行动');
     }

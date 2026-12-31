@@ -274,7 +274,7 @@ describe('残局清场', () => {
             Object.assign(state.player, state.riddle.lamp);
             drawTurnSummary(view, layout.diceTray);
         }
-        expect(view.text()).toContain('点「收剑结束」过关');
+        expect(view.text()).toContain('点「结束回合」过关');
     });
 
     it('末回合灯在轻功范围外时，不再许诺下一回合', () => {

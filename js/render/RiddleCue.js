@@ -49,12 +49,11 @@ export function riddleCue(state) {
         return { title: reasons[step.reason], body: '可自行解题或重来', off: true, summary };
     }
     if (step.kind === 'dice') return diceCue(state, step.dice);
-    if (step.kind === 'draw') return { title: '配骰已齐', body: '点「拔剑破阵」', target: 'begin' };
     if (step.kind === 'end') {
         const loss = state.threatPreview.predictedDamage;
         return {
             title: loss ? `收剑将损${loss}道行` : '收剑免伤',
-            body: '点「收剑结束」', target: 'end',
+            body: '点「结束回合」', target: 'end',
             summary: '这轮的步骤已走完，可以收剑'
         };
     }

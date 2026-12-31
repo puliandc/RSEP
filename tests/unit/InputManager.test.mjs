@@ -148,7 +148,7 @@ describe('实际布局的输入边界', () => {
         energyDice[0].assignedTo = 'footwork';
         expect(target(dice.d1)).toBe('recall:d1');
         expect(target(slots.footwork)).toBe('drag:d1');
-        expect(target(primaryButton)).toBe('begin');
+        expect(target(primaryButton)).toBeNull();
         game.gameState.phase = 'adventurer';
         expect(target(primaryButton)).toBe('end');
         game.gameState.player.isMoving = true;

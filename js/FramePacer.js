@@ -1,3 +1,5 @@
+import { defeatPlaying } from './Defeat.js';
+
 // 等待玩家思考时，保留棋盘呼吸和环境动效。仅跳过绘制，不改回合、音乐或触摸时钟。
 const IDLE_INTERVAL = 48; // 约 20 Hz，允许 60 Hz 下三帧间有 1–2ms 抖动
 const WAKE_MS = 320;
@@ -11,7 +13,7 @@ function inMotion(game, now) {
     if (renderer.fadeState === 'in' || renderer.fadeState === 'out') return true;
     if (state.toastManager?.activeToast && !['game_over', 'victory', 'riddle_win', 'riddle_lost', 'school_win', 'school_lost'].includes(phase)) return true;
     if (ui.dialog || ui.showHelpModal) return false;
-    return phase === 'class_selection' || phase === 'rolling' || phase === 'monster_move'
+    return defeatPlaying(state, now) || phase === 'class_selection' || phase === 'rolling' || phase === 'monster_move'
         || state.travelling || state.player.isMoving || ui.screenShakeUntil > now
         || ui.chapterBannerUntil > now || state.animationManager?.animations?.length > 0;
 }

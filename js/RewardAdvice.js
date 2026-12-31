@@ -202,7 +202,7 @@ function pairChance(high, low, gold) {
 // 无地印、即使满骰也不能斩掉任何一妖，才可只凭走位与护体证明当前手牌必倒。
 // 只报某个可行落点的两槽达标率，不把达标说成自动躲过反击或整层胜率。
 function pairedEscape(rules, attack, gold) {
-    const { player, energyDice, monsters, caseId, turnBonus, sigils, checkpoint } = rules.state;
+    const { player, energyDice, monsters, caseId, turnBonus, sigils } = rules.state;
     if (caseId || turnBonus || sigils?.length || energyDice.length !== 3
         || monsters.some(m => m.hp > 0 && attack + 6 >= m.hp * m.defense)) return null;
     const [largest, second] = energyDice.map(d => d.value).sort((a, b) => b - a);
@@ -219,11 +219,9 @@ function pairedEscape(rules, attack, gold) {
         if (!best || chance > best.chance) best = { tile, move, guard, chance };
     }
     if (!best) return null;
-    const recovery = checkpoint?.upgraded && checkpoint.hp < player.maxHp;
-    const fallback = recovery && !gold ? '可退强化回春' : '免费重试';
     return {
         line: `${locationText(player, best.tile)}，轻功骰≥${best.move}，护体骰≥${best.guard}`,
-        tip: `${gold ? '' : '重投'}${percentText(100 * best.chance)}达标，败后${fallback}`
+        tip: `${gold ? '' : '重投'}${percentText(100 * best.chance)}达标，仍需走到该格`
     };
 }
 
@@ -338,7 +336,7 @@ function rerollAdvice(state) {
         && state.canReroll && sharedDieAdvice(rules, guard, best, direct ? required : null);
 
     let tip;
-    if (hopeless) tip = '战败后可免费重试本层';
+    if (hopeless) tip = state.caseId ? '战败后可免费重试本层' : '重投也无法避开致命合击';
     else if (!target) tip = '无需重投，可前往阶梯';
     else if (escape) tip = escape.tip;
     else if (free) tip = free.tip;

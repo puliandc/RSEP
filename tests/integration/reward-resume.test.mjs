@@ -5,6 +5,7 @@ import { drawEndGameModal } from '../../js/render/Results.js';
 import { drawDialog, drawHelpModal } from '../../js/render/ScreenOverlays.js';
 import { restoreRewardTurn } from '../../js/RewardTurn.js';
 import { evidenceFloors } from '../../js/levels/RevisitDice.js';
+import { DEFEAT_MS } from '../../js/Defeat.js';
 
 class TestGame extends Main {
     loop() {}
@@ -68,24 +69,56 @@ async function watch(game, kind) {
     await game.watchRewardVideo(game.gameState.ui.dialog);
 }
 
-function openFirstCase(game) {
+function openCase(game, id = 1) {
     game.journeys.open();
-    game.journeys.showCase(1);
+    game.journeys.showCase(id);
     game.journeys.proceed();
 }
 
-function readyForReward(kind, inCase) {
+function storedFloor(state) {
+    if (state.caseId) return JSON.parse(store.get('rsep:v1:rsep_case_book_v1')).cases[state.caseId].floor;
+    return JSON.parse(store.get(key));
+}
+
+function readyForReward(kind, inCase, classId = 'swordMaster') {
     const game = boot({ reviewRewards: true });
-    if (inCase) openFirstCase(game);
-    game.verifyAndSelectClass('swordMaster');
+    if (inCase) openCase(game);
+    game.verifyAndSelectClass(classId);
     game.gameState.phase = kind === 'revive' ? 'game_over' : 'energy';
     if (kind === 'revive') game.gameState.player.hp = 0;
     return game;
 }
 
+function corneredCase() {
+    const game = boot({ reviewRewards: true });
+    openCase(game, 9);
+    game.verifyAndSelectClass('swordMaster');
+    const state = game.gameState;
+    game.enterFloor({ ...state.checkpoint, levelIndex: 12 });
+    // 第九案末层，石将和两个纸人封死右上角，与飞头蛮兵合击 21 点。满骰也斩不掉一只。
+    Object.assign(state.player, { x: 5, y: 0, hp: 0 });
+    const positions = [[4, 1], [2, 0], [4, 0], [5, 1]];
+    state.monsters.forEach((m, i) => Object.assign(m, { x: positions[i][0], y: positions[i][1] }));
+    state.phase = 'game_over';
+    return game;
+}
+
+function requestMainRestart() {
+    vi.useFakeTimers();
+    const game = enter();
+    const state = game.gameState;
+    state.phase = 'game_over';
+    state.player.hp = 0;
+    game.eventBus.emit('GAME_OVER', {});
+    vi.advanceTimersByTime(DEFEAT_MS);
+    game.requestRestart();
+    expect(state.ui.dialog?.kind).toBe('restart');
+    return game;
+}
+
 function expectColdReward(state, kind) {
     const cold = boot();
-    if (state.caseId) openFirstCase(cold);
+    if (state.caseId) openCase(cold, state.caseId);
     else cold.enterFloor(cold.gameState.checkpoint);
     expect(cold.gameState.checkpoint[kind + 'Used']).toBe(true);
     expect(cold.gameState.checkpoint.rewardTurn.kind).toBe(kind);
@@ -202,12 +235,9 @@ describe('本机激励核对', () => {
         ['再领一手骰', ['reroll'], 1],
         ['换风水骰再领一手', ['skill', 'reroll'], 1],
         ['领骰后又换风水骰', ['reroll', 'skill'], 0]
-    ])('复起后%s，复起按首轮拔剑计，重投按实际使用计', async (_, choices, used) => {
-        const game = boot({ reviewRewards: true });
-        game.verifyAndSelectClass('geomancer');
+    ])('异闻复起后%s，复起按首轮行动计，重投按实际使用计', async (_, choices, used) => {
+        const game = readyForReward('revive', true, 'geomancer');
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
         await watch(game, 'revive');
         const { revive, reroll } = state.rewardReview;
         const round = state.stats.turnsTaken;
@@ -231,14 +261,18 @@ describe('本机激励核对', () => {
         expect(reroll.acted).toBe(used);
     });
 
-    it('复活后离开，重新从层初开始不会补记之前的复活', async () => {
-        const game = readyForReward('revive', false);
+    it('异闻复活后离开，重新从层初开始不会补记之前的复活', async () => {
+        const game = readyForReward('revive', true);
         const state = game.gameState;
         await watch(game, 'revive');
+        expect(state.rewardReview.revive.granted).toBe(1);
         state.phase = 'energy';
         game.showDialog('leave');
         game.confirmDialog();
-        game.enterFloor(state.checkpoint);
+        expect(state.phase).toBe('archive');
+        game.journeys.showCase(1);
+        game.journeys.proceed();
+        expect(state.checkpoint.reviveUsed).toBe(true);
         state.phase = 'energy';
         game.turnSystem.autoAssignDice();
         game.beginAction();
@@ -246,11 +280,9 @@ describe('本机激励核对', () => {
         expect(state.rewardReview.revive.acted).toBe(0);
     });
 
-    it('复起时首次保存失败，后台补存成功，读回旧回合不计成新奖励', async () => {
-        const game = inspected();
+    it('异闻复起时首次保存失败，后台补存成功，读回旧回合不计成新奖励', async () => {
+        const game = readyForReward('revive', true);
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
         const set = wx.setStorageSync;
         wx.setStorageSync = () => { throw Error('full'); };
         await watch(game, 'revive');
@@ -261,18 +293,15 @@ describe('本机激励核对', () => {
         game.setHidden(false);
         expect(revive.saved).toBe(1);
         const reloaded = boot({ reviewRewards: true });
-        reloaded.enterFloor(reloaded.gameState.checkpoint);
+        openCase(reloaded);
+        expect(reloaded.gameState.checkpoint.rewardTurn.kind).toBe('revive');
         reloaded.storeCheckpoint(reloaded.gameState.checkpoint);
         expect(reloaded.gameState.rewardReview.revive.saved).toBe(0);
     });
 
-    it('已确认必倒只给说明，不计入可观看次数', () => {
-        const game = inspected();
+    it('异闻已确认复活后必倒只给说明，不计入可观看次数', () => {
+        const game = corneredCase();
         const state = game.gameState;
-        game.enterFloor({ ...state.checkpoint, levelIndex: 11 });
-        Object.assign(state.player, { x: 0, y: 1, hp: 0 });
-        state.monsters.forEach((m, i) => Object.assign(m, { x: [2, 2, 0][i], y: i + 1 }));
-        state.phase = 'game_over';
         game.showDialog('revive');
         expect(state.ui.dialog.advice.hopeless).toBe(true);
         game.closeDialog();
@@ -329,19 +358,16 @@ describe('后台视频回执', () => {
         ['reroll', false, '未领取奖励 · 机会仍在']
     ])('%s 完整观看 %s，回到前台才显示一次，等待不消耗提示时长', async (kind, ended, message) => {
         vi.useFakeTimers();
-        const game = enter();
+        const game = readyForReward(kind, kind === 'revive');
         const state = game.gameState;
-        if (kind === 'revive') {
-            state.phase = 'game_over';
-            state.player.hp = 0;
-        } else state.energyDice[0].isSaved = true;
+        if (kind === 'reroll') state.energyDice[0].isSaved = true;
         const show = vi.spyOn(state.toastManager, 'show');
         ad.show = () => {
             game.setHidden(true);
             close({ isEnded: ended });
         };
         await watch(game, kind);
-        expect(JSON.parse(store.get(key))[kind + 'Used']).toBe(ended);
+        expect(storedFloor(state)[kind + 'Used']).toBe(ended);
         expect(show).not.toHaveBeenCalledWith(message, expect.any(String));
         vi.advanceTimersByTime(3000);
         game.setHidden(false);
@@ -353,7 +379,7 @@ describe('后台视频回执', () => {
         expect(show.mock.calls.filter(([text]) => text === message)).toHaveLength(1);
     });
 
-    it.each([['revive', false], ['reroll', false], ['revive', true], ['reroll', true]])(
+    it.each([['reroll', false], ['revive', true], ['reroll', true]])(
         '后台领取 %s 只失败一次，不经过回前台就冷启，异闻 %s', async (kind, inCase) => {
             const game = readyForReward(kind, inCase);
             vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -427,11 +453,30 @@ describe('后台视频回执', () => {
 });
 
 describe('视频中断与已领回合恢复', () => {
-    it('复活视频中途关闭后，战败页本身显示仍能免费重试和保留复活', async () => {
-        const game = enter();
+    it('主卷重开视频中途关闭，保留战败和两项选择，不能原地复活或免费重开', async () => {
+        const game = requestMainRestart();
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
+        ad.show = () => {
+            game.setHidden(true);
+            close({ isEnded: false });
+        };
+        await game.watchRewardVideo(state.ui.dialog);
+        game.setHidden(false);
+        expect(state.ui.dialog).toBeNull();
+        expect(state.phase).toBe('game_over');
+        expect(state.player.hp).toBe(0);
+        expect(state.canRevive).toBe(false);
+        expect(storedFloor(state).battle).toEqual({ kind: 'dead' });
+        expect(target(game, state.ui.layout.endGame.retryBtn)).toBe('retry');
+        expect(target(game, state.ui.layout.endGame.menuBtn)).toBe('abandonRun');
+        game.restartCurrentClass();
+        expect(state.ui.dialog.kind).toBe('restart');
+        expect(state.player.hp).toBe(0);
+    });
+
+    it('异闻复活视频中途关闭后，战败页本身显示仍能免费重试和保留复活', async () => {
+        const game = readyForReward('revive', true);
+        const state = game.gameState;
         ad.show = () => {
             game.setHidden(true);
             close({ isEnded: false });
@@ -445,6 +490,7 @@ describe('视频中断与已领回合恢复', () => {
         });
         drawEndGameModal({ ctx, state }, state.ui.layout.endGame, false);
         expect(words.join()).toContain('未复活 · 机会仍在');
+        expect(words).toEqual(expect.arrayContaining(['免费重试本层', '看广告 · 原地复活']));
         expect(state.ui.dialog).toBeNull();
         expect(state.checkpoint.reviveUsed).toBe(false);
         game.enterFloor(state.checkpoint);
@@ -475,12 +521,8 @@ describe('视频中断与已领回合恢复', () => {
 
     it.each(['reroll', 'revive'])('回前台后 %s 结果迟迟未到，只有主动放弃才退回且保留机会', async kind => {
         vi.useFakeTimers();
-        const game = enter();
+        const game = readyForReward(kind, kind === 'revive');
         const state = game.gameState;
-        if (kind === 'revive') {
-            state.phase = 'game_over';
-            state.player.hp = 0;
-        }
         const { cancel, confirm } = state.ui.layout.dialog;
         ad.show = () => game.setHidden(true);
         const pending = watch(game, kind);
@@ -500,7 +542,7 @@ describe('视频中断与已领回合恢复', () => {
         expect(state.ui.dialog).toBeNull();
         expect(state.phase).toBe(kind === 'revive' ? 'game_over' : 'energy');
         expect(state.checkpoint[kind + 'Used']).toBe(false);
-        expect(JSON.parse(store.get(key)).rewardTurn).toBeUndefined();
+        expect(storedFloor(state).rewardTurn).toBeUndefined();
     });
 
     it('切后台中断加载，不在切回游戏时擅自播放', async () => {
@@ -537,14 +579,10 @@ describe('视频中断与已领回合恢复', () => {
         expect(target(game, state.ui.layout.rerollBtn)).toBeNull();
     });
 
-    it('复活后无生路时不请求视频，回到败北页免费重试仍保留本局机会', async () => {
-        const game = enter();
+    it('异闻复活后无生路时不请求视频，回到败北页免费重试仍保留本局机会', async () => {
+        const game = corneredCase();
         const createAd = vi.spyOn(wx, 'createRewardedVideoAd');
         const state = game.gameState;
-        game.enterFloor({ ...state.checkpoint, levelIndex: 11 });
-        Object.assign(state.player, { x: 0, y: 1, hp: 0 });
-        state.monsters.forEach((m, i) => Object.assign(m, { x: [2, 2, 0][i], y: i + 1 }));
-        state.phase = 'game_over';
         game.showDialog('revive');
         expect(state.ui.dialog.advice.hopeless).toBe(true);
         expect(target(game, state.ui.layout.dialog.confirm)).toBeNull();
@@ -560,15 +598,11 @@ describe('视频中断与已领回合恢复', () => {
     });
 
     it.each([
-        ['geomancer', false, false], ['geomancer', true, true],
-        ['xingtianWarrior', false, true], ['xingtianWarrior', true, false]
-    ])('%s 复活后再领一手 %s，秘术换骰不丢复活战场，异闻 %s', async (id, second, inCase) => {
-        const game = boot();
-        if (inCase) openFirstCase(game);
-        game.verifyAndSelectClass(id);
+        ['geomancer', false], ['geomancer', true],
+        ['xingtianWarrior', false], ['xingtianWarrior', true]
+    ])('异闻 %s 复活后再领一手 %s，秘术换骰不丢复活战场', async (id, second) => {
+        const game = readyForReward('revive', true, id);
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
         state.monsters[0].hp = 1;
         state.stats.turnsTaken = 2;
         await watch(game, 'revive');
@@ -582,8 +616,7 @@ describe('视频中断与已领回合恢复', () => {
         expect(state.levelSkillUsed).toBe(true);
         expect(state.player.hp).toBe(state.reviveHp - Number(id === 'xingtianWarrior'));
         const cold = boot();
-        if (inCase) openFirstCase(cold);
-        else cold.enterFloor(cold.gameState.checkpoint);
+        openCase(cold);
         const restored = cold.gameState;
         expect(restored.stats).toEqual(state.stats);
         expect(restored.levelSkillUsed).toBe(true);
@@ -629,11 +662,11 @@ describe('视频中断与已领回合恢复', () => {
         expect(state.rewardReview.reroll.acted).toBe(0);
     });
 
-    it('后台先收到完整回调，主卷冷启动仍保留复活道行、妖物、技能、统计和本次骰面', async () => {
-        const game = enter();
+    it('后台先收到完整回调，异闻冷启动仍保留复活道行、妖物、技能、统计和本次骰面', async () => {
+        enter();
+        const home = store.get(key);
+        const game = readyForReward('revive', true);
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
         state.player.x = 2;
         state.levelSkillUsed = true;
         state.monsters[0].hp = 1;
@@ -643,12 +676,12 @@ describe('视频中断与已领回合恢复', () => {
             close({ isEnded: true });
         };
         await watch(game, 'revive');
-        const receipt = JSON.parse(store.get(key));
+        const receipt = storedFloor(state);
         expect(receipt.rewardTurn.kind).toBe('revive');
         expect(receipt.hp).toBe(6);
         const cold = boot();
         const restored = cold.gameState;
-        cold.enterFloor(restored.checkpoint);
+        openCase(cold);
         expect(restored.player).toMatchObject({ hp: 3, x: 2, y: 5 });
         expect(restored.monsters[0]).toMatchObject({ hp: 1, x: 4, y: 2, visualY: 2 });
         expect(restored.levelSkillUsed).toBe(true);
@@ -659,15 +692,16 @@ describe('视频中断与已领回合恢复', () => {
         cold.turnSystem.autoAssignDice();
         cold.beginAction();
         expect(restored.phase).toBe('adventurer');
-        expect(JSON.parse(store.get(key)).rewardTurn).toBeUndefined();
+        expect(storedFloor(restored).rewardTurn).toBeUndefined();
         const next = boot();
-        next.enterFloor(next.gameState.checkpoint);
+        openCase(next);
         expect(next.gameState.player).toMatchObject({ hp: 6, x: 0 });
         expect(next.gameState.checkpoint.reviveUsed).toBe(true);
+        expect(store.get(key)).toBe(home);
     });
 
-    it.each([['revive', false], ['reroll', true]])('前台 %s 奖励首写失败，切后台补存一次可直接冷启，异闻 %s', async (kind, inCase) => {
-        const game = readyForReward(kind, inCase);
+    it.each(['revive', 'reroll'])('异闻前台 %s 奖励首写失败，切后台补存一次可直接冷启', async kind => {
+        const game = readyForReward(kind, true);
         const state = game.gameState;
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const write = vi.spyOn(wx, 'setStorageSync').mockImplementationOnce(() => { throw Error('busy'); });
@@ -915,14 +949,12 @@ describe('激励视频只在能够核对当前存档时播放', () => {
         expect(state.checkpoint.rerollUsed).toBe(true);
     });
 
-    it('加载期间主卷已换人，停在展示前，保留本机新局和免费重试', async () => {
-        const game = enter();
+    it('主卷重开视频加载期间已换人，停在展示前，不放行重开或覆盖新局', async () => {
+        const game = requestMainRestart();
         const state = game.gameState;
-        state.phase = 'game_over';
-        state.player.hp = 0;
         let loaded;
         ad.load = () => new Promise(resolve => { loaded = resolve; });
-        const pending = watch(game, 'revive');
+        const pending = game.watchRewardVideo(state.ui.dialog);
         const other = boot();
         other.verifyAndSelectClass('geomancer');
         const saved = store.get(key);
@@ -932,10 +964,12 @@ describe('激励视频只在能够核对当前存档时播放', () => {
         expect(state.ui.dialog).toMatchObject({ kind: 'unavailable', storage: true });
         expect(state.floorReadError).toBe('changed');
         expect(state.canRevive).toBe(false);
-        expect(state.checkpoint.reviveUsed).toBe(false);
-        expect(store.get(key)).toBe(saved);
+        expect(state.checkpoint.battle).toEqual({ kind: 'dead' });
         game.closeDialog();
-        expect(target(game, state.ui.layout.endGame.retryBtn)).toBe('retry');
+        game.requestRestart();
+        expect(state.ui.dialog).toMatchObject({ kind: 'unavailable', storage: true });
+        expect(state.phase).toBe('game_over');
+        expect(store.get(key)).toBe(saved);
     });
 
     it('异闻核对的是当前案册，其他页面已修改案册时不播放', async () => {

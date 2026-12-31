@@ -74,7 +74,7 @@ function replay(riddle, solution, branch) {
         energy(rules);
         assert.deepEqual(guideStep(state), { kind: 'dice', dice }, message);
         allocate(rules, dice);
-        assert.deepEqual(guideStep(state), { kind: 'draw', dice }, message);
+        assert.equal(guideStep(state).kind, !steps.length ? 'end' : steps[0].attack ? 'attack' : 'move', message);
         assert.ok(rules.beginAdventurerPhase());
         for (const step of steps) {
             if (step.attack) {
@@ -132,7 +132,7 @@ it('第 386 题前两轮同行，末轮改看留解时需要重配，拔剑后�
     const slay = state.ui.riddleGuide;
     expect(guideStep(state)).toEqual({ kind: 'dice', dice: [4, 3, 2] });
     allocate(rules, [4, 3, 2]);
-    expect(guideStep(state).kind).toBe('draw');
+    expect(guideStep(state)).toEqual(slay.turns.at(-1).frames[0].action);
     state.ui.riddleGuide = createRiddleGuide(trial, trial.solution, 'keep');
     expect(guideStep(state)).toEqual({ kind: 'dice', dice: [4, 2, 3] });
     const die = state.energyDice.find(d => d.value === 2);

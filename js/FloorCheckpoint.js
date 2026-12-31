@@ -66,6 +66,8 @@ export function validateFloor(data, maxHp) {
 
         if (data.atShrine !== undefined && (data.atShrine !== true || data.levelIndex === LevelData.length
             || data.rewardTurn !== undefined || data.upgraded !== undefined)) return null;
+        if (data.battle !== undefined && (data.atShrine
+            || !['dead', 'paid', 'energy', 'adventurer', 'monster_move'].includes(data.battle?.kind))) return null;
         const base = ClassData[data.classId].stats;
         const initial = [base.speed, base.attack, base.defense, base.range];
         let upgrades = 0;

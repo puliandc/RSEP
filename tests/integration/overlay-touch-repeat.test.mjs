@@ -39,7 +39,7 @@ function battle(hero = 'swordMaster', screen = { width: 390, top: 97, height: 71
 }
 
 describe('关闭遮罩后的第二次触点', () => {
-    it.each(['class_selection', 'energy', 'adventurer'])('%s 连点秘典关闭键不误入画、拔剑或收剑', phase => {
+    it.each(['class_selection', 'energy', 'adventurer'])('%s 连点秘典关闭键不误入画或结束回合', phase => {
         const { game, state, tap, layout } = battle();
         if (phase === 'adventurer') game.beginAction();
         if (phase === 'class_selection') state.phase = phase;
@@ -131,14 +131,15 @@ describe('关闭遮罩后的第二次触点', () => {
         expect(state.levelSkillUsed).toBe(false);
     });
 
-    it('合卷后落在关闭键之外或经过短暂间隔，均可正常拔剑', () => {
+    it('合卷后落在关闭键之外或经过短暂间隔，均可正常结束回合', () => {
         for (const [delay, y] of [[80, 1230], [250, 1168]]) {
             const { game, state, tap, layout } = battle();
             game.setHelp(true);
             tap(layout.helpModal.closeBtn);
             vi.advanceTimersByTime(delay);
             tap({ x: 414, y });
-            expect(state.phase).toBe('adventurer');
+            expect(state.phase).toBe('rolling');
+            expect(state.player.hp).toBe(5);
         }
     });
 

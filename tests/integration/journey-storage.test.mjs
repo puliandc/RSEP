@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureFloor } from '../../js/FloorCheckpoint.js';
 import Main from '../../js/main.js';
 import { CASE_COUNT, emptyBook } from '../../js/CaseBook.js';
 import { resultTarget } from '../../js/Interaction.js';
@@ -586,7 +587,7 @@ describe('进度写回的先后顺序', () => {
         const game = boot();
         game.verifyAndSelectClass('swordMaster');
         const state = game.gameState;
-        game.enterFloor({ ...state.checkpoint, levelIndex: 12 });
+        game.enterFloor(captureFloor(state, 12));
         finishRoll(game);
         return game;
     }

@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe('层初存档', () => {
-    it('古祠选择只计一次，战败重试和冷启动都还原入层状态', () => {
+    it('古祠选择只计一次，战败完整看广告后重开，冷启动保留新骰', async () => {
         const { game, state } = setup();
         state.phase = 'between_levels';
         state.player.baseAttack = 1;
@@ -56,10 +56,20 @@ describe('层初存档', () => {
         state.savedDie = { value: 6 };
         state.levelSkillUsed = true;
         state.phase = 'game_over';
+        state.checkpoint.battle = { kind: 'dead' };
+        game.storeCheckpoint(state.checkpoint);
+        game.inputManager = { cancelTouch() {} };
+        game.spriteAnimationManager = { clearAllAnimations() {}, spriteCache: new Map() };
+        game.audioManager = { setHidden() {}, play() {} };
+        game.rewardedVideo = { show: vi.fn().mockResolvedValue('completed') };
         game.restartCurrentClass();
+        expect(state.ui.dialog.kind).toBe('restart');
+        expect(state.player.hp).toBe(0);
+        await game.watchRewardVideo(state.ui.dialog);
         const cold = setup();
         cold.game.enterFloor(loadFloor(6));
 
+        expect(cold.state.energyDice).toEqual(state.energyDice);
         for (const current of [state, cold.state]) {
             expect(current.phase).toBe('rolling');
             expect(current.levelIndex).toBe(2);
@@ -199,20 +209,22 @@ describe('回合与奖励边界', () => {
         expect(captureFloor(state, 3).rerollUsed).toBe(false);
     });
 
-    it('复活保留战场和已用秘术，整局一次，冷启动不返还次数', () => {
+    it('主卷不再允许半血复活，异闻仍保留原地复活和本局次数限制', () => {
         const { game, state } = setup();
         game.enterFloor(captureFloor(state, 2));
         state.monsters[0].hp = 1;
         state.player.hp = 0;
         state.levelSkillUsed = true;
         state.phase = 'game_over';
+        expect(game.turnSystem.applyVideoReward('revive')).toBe(false);
+        expect(state.player.hp).toBe(0);
+        state.caseId = 1;
         expect(game.turnSystem.applyVideoReward('revive')).toBe(true);
         expect(state.player.hp).toBe(3);
         expect(state.monsters[0].hp).toBe(1);
         expect(state.stats.turnsTaken).toBe(10);
         expect(state.levelSkillUsed).toBe(true);
-        saveFloor(captureFloor(state, 3));
-        game.enterFloor(loadFloor(6));
+        state.checkpoint = captureFloor(state, 3);
         state.phase = 'game_over';
         state.player.hp = 0;
         expect(game.turnSystem.applyVideoReward('revive')).toBe(false);

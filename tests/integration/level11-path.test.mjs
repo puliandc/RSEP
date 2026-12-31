@@ -178,7 +178,7 @@ it('一键配骰能提示先攻再退，点妖后保留退路，两次点按才�
     expect(state.player.hp).toBe(6);
 });
 
-it('换配、改预演或提前撤步时，旧先攻提示立即失效', () => {
+it('换配、直接移步或提前撤步时，旧先攻提示立即失效', () => {
     const { game, state, rules } = withdrawal();
     rules.autoAssignDice();
     expect(rules.shownStrike?.beforeMove).toBeFalsy();
@@ -186,10 +186,10 @@ it('换配、改预演或提前撤步时，旧先攻提示立即失效', () => {
     expect(rules.shownStrike?.beforeMove).toBe(true);
     game.handleTileClick(1, 3);
     expect(rules.shownStrike).toBeNull();
+    expect(state.player).toMatchObject({ x: 1, y: 3 });
     game.handleTileClick(1, 2);
-    expect(rules.shownStrike?.beforeMove).toBe(true);
-    game.beginAction();
-    game.handleTileClick(1, 2);
+    expect(state.player).toMatchObject({ x: 1, y: 2 });
+    expect(state.turn.footworkRemaining).toBe(0);
     expect(state.monsters[0].hp).toBe(4);
     expect(rules.shownStrike).toBeNull();
     expect(state.selectedTile).toBeNull();

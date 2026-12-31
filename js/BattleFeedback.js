@@ -34,13 +34,15 @@ export function showMonsterStep(move, progress) {
 }
 
 export function playAttackPose(state, actor, target, ranged = false) {
-    if (!actor.spriteId || !state.spriteAnimationManager) return;
     const dx = target.x - actor.x;
-    const id = actor === state.player ? 'player' : actor.id;
+    const player = actor === state.player;
+    if (player && dx) actor.facingLeft = dx < 0;
+    if (!actor.spriteId || !state.spriteAnimationManager) return;
+    const id = player ? 'player' : actor.id;
     // 原图第三帧向右出锋。飞剑抵达时正好播到第三帧，近战和合击则立即出锋。
     // 纯纵向出手只取起势，由飞剑、斩痕或妖击给出实际方向。
     state.spriteAnimationManager.playAnimation(id, actor.spriteId, 'attack', {
-        mirror: dx < 0,
+        mirror: player ? !!actor.facingLeft : dx < 0,
         startFrame: dx && !ranged ? 2 : 0,
         frameLimit: dx ? undefined : 1,
         duration: !dx ? 240 : ranged ? Math.round(FLIGHT_MS / 2.5) : 110

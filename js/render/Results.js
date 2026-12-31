@@ -1,6 +1,7 @@
 import { nextEvidenceQuestion } from '../Revisit.js';
 import { homeIssue } from '../HomeProgress.js';
-import { canRest, shrineAvailable, shrineUpgrades, shrineHint, shrineRangeLabel } from '../Shrine.js';
+import { isMainDefeat } from '../Defeat.js';
+import { canRest, shrineAvailable, shrineEnemies, shrineUpgrades } from '../Shrine.js';
 import { reviveButton } from '../Interaction.js';
 import { caseResultButtons } from '../ArchiveLayout.js';
 import { GameConfig } from '../GameConfig.js';
@@ -70,67 +71,98 @@ function banner(renderer, rect, key, height, focus, fallback) {
     ctx.strokeRect(x, y, width, height);
 }
 
-function breakDefense(enemy, attack, compact = false) {
-    if (!enemy) return '提高破防能力';
-    const needed = enemy.defense - attack;
-    if (compact) return needed > 0 ? `现需${needed}点骰` : '基础可破防';
-    return needed > 0 ? `降伏配 ${needed} 可破防` : '基础降伏可破防';
-}
+// 羽、剑、盾、弓、灵葫共用 32 格线稿，不依赖字体图标或额外图集。
+const shrineIcons = {
+    upg_speed: [[4, 27, 22, 9], [8, 22, 8, 14, 13, 8, 20, 5, 29, 3, 25, 13, 19, 15, 23, 16, 17, 21, 8, 22],
+        [2, 29, 13, 29], [18, 26, 26, 26]],
+    upg_attack: [[10, 18, 24, 4, 29, 3, 28, 8, 14, 22], [7, 16, 16, 25], [11, 21, 5, 27],
+        [3, 25, 7, 29], [14, 18, 23, 9]],
+    upg_defense: [[16, 3, 27, 7, 27, 16, 24, 22, 16, 29, 8, 22, 5, 16, 5, 7, 16, 3],
+        [16, 8, 22, 11, 22, 16, 16, 23, 10, 16, 10, 11, 16, 8]],
+    upg_range: [[4, 6, 13, 8, 20, 12, 24, 19, 26, 28, 4, 6], [3, 29, 28, 4],
+        [21, 5, 28, 4, 27, 11], [4, 23, 4, 28, 9, 28]],
+    heal: [[13, 3, 19, 3, 19, 7, 23, 11, 20, 16, 25, 21, 25, 25, 21, 29, 11, 29, 7, 25,
+        7, 21, 12, 16, 9, 11, 13, 7, 13, 3], [12, 16, 20, 16], [16, 20, 16, 26], [13, 23, 19, 23]]
+};
+const ordinals = '一二三四五六七八九十'.split('').concat('十一', '十二');
 
-// 异闻各层有混编，首领也不一定是防御最高的敌人。
-function caseEncounter(ctx, panel, next, attack) {
-    const counts = new Map();
-    let strongest = next.monsters[0];
-    for (const monster of next.monsters) {
-        const name = monster.isBoss ? `首领${monster.name}` : monster.name;
-        counts.set(name, (counts.get(name) || 0) + 1);
-        if (monster.defense > strongest.defense) strongest = monster;
+function shrineCard(ctx, state, rect, key) {
+    const { player } = state;
+    const { x, y, w, h } = rect;
+    const enabled = shrineAvailable(state, key);
+    const selected = enabled && state.ui.shrineChoice === key;
+    const color = enabled ? COLORS.ACTIVE : COLORS.LOCKED_TEXT;
+    drawPixelPlaque(ctx, x, y, w, h, {
+        bg: selected ? '#473323' : COLORS.UI_PANEL_INNER,
+        border: selected ? COLORS.ACTIVE : enabled ? COLORS.UI_BORDER_SUB : COLORS.DISABLED,
+        innerBorder: selected ? COLORS.PRIMARY : null, borderWidth: selected ? 4 : 2, cornerStuds: false
+    });
+    const cy = Math.round(y + h / 2);
+    const left = x + (key === 'heal' ? 102 : 44);
+    ctx.beginPath();
+    for (const points of shrineIcons[key]) {
+        ctx.moveTo(left + points[0] * 2, cy - 32 + points[1] * 2);
+        for (let i = 2; i < points.length; i += 2) ctx.lineTo(left + points[i] * 2, cy - 32 + points[i + 1] * 2);
     }
-    const group = Array.from(counts, ([name, count]) => count > 1 ? `${name}×${count}` : name).join('、');
-    const threshold = breakDefense(strongest, attack, true);
-    const y = panel.y + 294;
-    line(ctx, `第${next.id}层 · ${next.name}`, panel.x + 30, y, 29, COLORS.ACTIVE, 'left', FONTS.UI, 268);
-    line(ctx, `最高防${strongest.defense} · ${threshold}`, panel.x + panel.w - 30, y, 27, COLORS.TEXT, 'right', FONTS.UI, 320);
-    line(ctx, group, panel.x + panel.w / 2, panel.y + 339, 28,
-        next.isBoss ? COLORS.WARNING : COLORS.PARCHMENT, 'center', FONTS.UI, panel.w - 60);
-    return strongest;
+    if (selected) {
+        ctx.moveTo(x + w - 43, y + 25);
+        ctx.lineTo(x + w - 35, y + 33);
+        ctx.lineTo(x + w - 20, y + 16);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    const title = enabled ? COLORS.TEXT : COLORS.LOCKED_TEXT;
+    const value = enabled ? COLORS.PARCHMENT : COLORS.LOCKED_TEXT;
+    if (key === 'heal') {
+        line(ctx, '回春', left + 88, cy, 35, title, 'left', FONTS.TITLE);
+        line(ctx, enabled ? `道行 ${player.hp} → ${player.maxHp}` : '道行已满', left + 209, cy, 32, value, 'left');
+    } else {
+        const { stat, name } = shrineUpgrades[key];
+        line(ctx, name, left + 88, cy - 23, 35, title, 'left', FONTS.TITLE);
+        line(ctx, enabled ? `${player[stat]} → ${player[stat] + 1}` : `${player[stat]} · 已满`, left + 88, cy + 23, 32, value, 'left');
+    }
 }
 
-function soloGuard(power, base) {
-    if (base > power) return '单击已可免伤';
-    const required = power + 1 - base;
-    return required > 6 ? '单敌仍需避让' : `配 ${required} 点挡攻 ${power}`;
+function shrineEncounter(ctx, rect, next, hidden) {
+    const { x, y, w, h } = rect;
+    const middle = Math.round(y + h / 2);
+    const arrow = x + w - 25;
+    const dy = hidden ? -6 : 6;
+    line(ctx, '下层敌情', x + 10, middle, 30, COLORS.TEXT, 'left');
+    line(ctx, hidden ? '展开' : '收起', arrow - 30, middle, 28, COLORS.ACTIVE, 'right');
+    ctx.beginPath();
+    ctx.moveTo(arrow - 12, middle + dy);
+    ctx.lineTo(arrow, middle - dy);
+    ctx.lineTo(arrow + 12, middle + dy);
+    ctx.strokeStyle = COLORS.ACTIVE;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = COLORS.UI_BORDER_SUB;
+    ctx.fillRect(x, y + h - 5, w, 2);
+    if (hidden) return;
+    const { group, stats } = shrineEnemies(next);
+    const center = x + w / 2;
+    line(ctx, group, center, y + h + 24, 29, next.isBoss ? COLORS.WARNING : COLORS.TEXT, 'center', FONTS.UI, w - 20);
+    line(ctx, stats, center, y + h + 64, 28, COLORS.PARCHMENT, 'center', FONTS.UI, w - 20);
 }
 
-function shrineChoices(ctx, panels, state, enemy, next) {
+function shrineChoices(ctx, panels, state, next) {
     const { panel, heal, confirm, upgradeOptions } = panels;
-    const { player: p, ui: { shrineChoice: choice } } = state;
-    const available = shrineAvailable(state, choice);
-    const cap = !shrineAvailable(state, 'upg_range');
-    const attacker = next.monsters.reduce((a, b) => b.attack > a.attack ? b : a);
-    const power = attacker.attack;
-    const { speed, attack, defense, range } = upgradeOptions;
-    action(ctx, speed, `轻功  ${p.baseSpeed} → ${p.baseSpeed + 1}`, '直走耗 2 · 斜走耗 3', choice === 'upg_speed');
-    action(ctx, attack, `降伏  ${p.baseAttack} → ${p.baseAttack + 1}`, breakDefense(enemy, p.baseAttack + 1), choice === 'upg_attack');
-    action(ctx, defense, `护体  ${p.baseDefense} → ${p.baseDefense + 1}`, soloGuard(power, p.baseDefense + 1), choice === 'upg_defense');
-    action(ctx, range, cap ? '射程已满' : `射程  ${p.baseRange} → ${p.baseRange + 1}`,
-        shrineRangeLabel(state, next), choice === 'upg_range', !cap);
-    const canHeal = shrineAvailable(state, 'heal');
-    action(ctx, heal, '灵葫回春', canHeal ? `道行 ${p.hp} → ${p.maxHp}　·　放弃本次强化` : '道行已满', choice === 'heal', canHeal);
+    const { player, ui: { shrineChoice: choice, shrineEnemyHidden } } = state;
+    for (const key of Object.keys(upgradeOptions)) shrineCard(ctx, state, upgradeOptions[key], 'upg_' + key);
+    shrineCard(ctx, state, heal, 'heal');
+    shrineEncounter(ctx, panels.enemy, next, shrineEnemyHidden);
+
     const center = panel.x + panel.w / 2;
-    const label = choice === 'heal' ? '回满道行' : shrineUpgrades[choice]?.[1];
-    const hint = shrineHint(state, next, enemy, attacker);
-    line(ctx, hint, center, panel.y + 844, 30, COLORS.ACTIVE, 'center', FONTS.UI, panel.w - 50);
-    let outcome = '回春和强化只能选一项，出发前可改选';
-    if (available && choice !== 'heal' && canHeal) outcome = `以 ${p.hp} 点道行入层，战败可改选回春`;
-    else if (!choice && !state.caseId && p.hp === 3 && canHeal) {
-        outcome = next.monsters.length >= 3 ? `下层有${next.monsters.length}妖，先强化若败可改回春`
-            : '还剩3点，可先强化，战败可免费改选回春';
-    }
     const unsaved = !state.debug && state.checkpointSaved === false;
-    line(ctx, unsaved ? '进度尚未保存，请勿关闭游戏' : outcome, center, panel.y + 901, 26,
-        unsaved ? COLORS.WARNING : COLORS.PARCHMENT);
-    drawAction(ctx, confirm, available ? `${label} · 入第 ${next.id} 层` : '请先选择', {
+    if (choice === 'upg_range' && player.class === 'maoshanDaoist' && player.baseRange + 1 === state.maxUsefulRange) {
+        line(ctx, '升满后本局符箓停用', center, confirm.y - (unsaved ? 64 : 44), 27, COLORS.WARNING);
+    }
+    if (unsaved) line(ctx, '进度尚未保存，请勿关闭游戏', center, confirm.y - 28, 27, COLORS.WARNING);
+    const available = shrineAvailable(state, choice);
+    const label = choice === 'heal' ? '回满道行' : shrineUpgrades[choice]?.effect;
+    drawAction(ctx, confirm, available ? `${label} · 确认出发` : '请先选择', {
         primary: true, enabled: available, variant: 'cinnabar', fontSize: 36
     });
 }
@@ -143,14 +175,11 @@ export function drawBetweenLevelsModal(renderer, panels) {
     const right = panel.x + panel.w - 30;
     const top = panel.y;
     const next = state.nextLevel || LevelData[levelIndex];
-    let enemy = next?.monsters[0];
 
     ctx.save();
     panelFrame(ctx, panel, COLORS.PRIMARY);
     line(ctx, '画境古祠', left, top + 45, 44, COLORS.ACTIVE, 'left', FONTS.TITLE);
     if (canRest(state)) drawAction(ctx, panels.later, '稍后再选', { fontSize: 27, primary: false });
-    drawPixelHeart(ctx, right - 177, top + 45, 4);
-    line(ctx, `道行 ${player.hp} / ${player.maxHp}`, right, top + 45, 29, COLORS.TEXT, 'right');
     banner(renderer, panel, 'banner_shrine', 176, 0.65, `第 ${levelIndex} 层告捷`);
 
     if (!state.caseId) drawChapterRibbon(renderer);
@@ -164,18 +193,12 @@ export function drawBetweenLevelsModal(renderer, panels) {
                 COLORS.PARCHMENT, 'center', FONTS.SERIF, panel.w - 64);
         }
     }
-    if (enemy && state.caseId) {
-        enemy = caseEncounter(ctx, panel, next, player.baseAttack);
-    } else if (enemy) {
-        line(ctx, `将入第 ${next.id} 层 · ${next.name}`, left, top + 294, 30, COLORS.ACTIVE, 'left');
-        const group = `${next.isBoss ? '首领 · ' : ''}${enemy.name} × ${next.monsters.length}`;
-        line(ctx, group, right, top + 294, 28, next.isBoss ? COLORS.WARNING : COLORS.TEXT, 'right');
-        line(ctx, `血 ${enemy.hp}  攻 ${enemy.attack}  防 ${enemy.defense}  射程 ${enemy.range}`,
-            left, top + 338, 26, COLORS.PARCHMENT_DARK, 'left');
-        line(ctx, '当前' + breakDefense(enemy, player.baseAttack), right, top + 338, 26, COLORS.TEXT, 'right', FONTS.UI, 292);
+    if (next?.monsters.length) {
+        line(ctx, `第${ordinals[next.id - 1]}层 · ${next.name}`, left, top + 303, 32, COLORS.ACTIVE, 'left', FONTS.TITLE, 390);
+        drawPixelHeart(ctx, right - 185, top + 303, 4);
+        line(ctx, `道行 ${player.hp} / ${player.maxHp}`, right, top + 303, 30, COLORS.TEXT, 'right', FONTS.UI, 159);
+        shrineChoices(ctx, panels, state, next);
     }
-    line(ctx, '参悟古碑 · 选一项强化至本局结束', panel.x + panel.w / 2, top + 385, 27, COLORS.PRIMARY);
-    if (enemy) shrineChoices(ctx, panels, state, enemy, next);
     ctx.restore();
 }
 
@@ -265,6 +288,21 @@ export function drawEndGameModal(renderer, endLayout, isVictory = false) {
     const { player, levelIndex, levelName, caseId } = state;
     const center = panel.x + panel.w / 2;
     const title = isVictory ? (caseId ? '此案已结' : TEXT.VICTORY) : TEXT.GAME_OVER;
+    if (!isVictory && isMainDefeat(state)) {
+        ctx.save();
+        panelFrame(ctx, panel, COLORS.CINNABAR_LIGHT);
+        line(ctx, title, center, panel.y + 45, 44, COLORS.ACTIVE, 'center', FONTS.TITLE);
+        const art = renderer.imageLoader?.getSingleImage('banner_gameover');
+        const width = panel.w - 40;
+        const height = Math.round(width * 9 / 16);
+        if (!drawAsset(ctx, art, panel.x + 20, panel.y + 84, width, height)) {
+            drawPixelHeart(ctx, Math.round(center), panel.y + 84 + Math.round(height / 2), 9, false);
+        }
+        action(ctx, retryBtn, '原地重开本关', '', true);
+        action(ctx, menuBtn, '回到游戏开始');
+        ctx.restore();
+        return;
+    }
     const className = ClassData[player.class]?.name || '侠客';
     const retry = !isVictory && state.checkpoint;
     const revive = !isVictory && state.canRevive;

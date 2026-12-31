@@ -52,8 +52,8 @@ export function drawTalisman(ctx, state, { panel, rows, cancel }) {
     ctx.fillStyle = COLORS.TEXT;
     ctx.font = `26px ${FONTS.UI}`;
     const plan = state.ui.dialog.choices.find(c => c.advice)?.advice;
-    const message = plan ? `${plan.tile.cost ? '金框' : '原地'}可攻${plan.monster.name} · 每层一次，拔剑前可撤回`
-        : '预伤按原地不出剑计算，拔剑前可撤回。';
+    const message = plan ? `${plan.tile.cost ? '金框' : '原地'}可攻${plan.monster.name} · 每层一次，出剑前可撤回`
+        : '预伤按原地不出剑计算，出剑前可撤回。';
     ctx.fillText(message, center, panel.y + 111, panel.w - 40);
     state.ui.dialog.choices.forEach((choice, index) => {
         drawOption(ctx, rows[index], choice, state.player.hp, index + 1);

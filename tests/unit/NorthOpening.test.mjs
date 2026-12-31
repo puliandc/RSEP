@@ -25,9 +25,9 @@ function lock(state) {
     return state;
 }
 
-it('仅剩一道行，不点预演直接拔剑，也能分辨两条等耗直路', () => {
+it('仅剩一道行，配齐后直接提示移动，也能分辨两条等耗直路', () => {
     const state = hand();
-    expect(openingHint(state)[0]).toContain('预演');
+    expect(openingHint(state)[0]).toContain('移动');
     expect(openingActionHint(state)).toBeNull();
     lock(state);
     expect(openingActionHint(state)).toEqual(['点正上方第2格，耗4轻功', '上移后合击10→5，免伤']);

@@ -52,9 +52,11 @@ function takeAdvice(rules) {
     } else if (action === 'slot') {
         expect(rules.assignOrSwapDie(state.ui.selectedDiceId, value)).toBe(true);
         state.ui.selectedDiceId = null;
-    } else if (action === 'begin') expect(rules.beginAdventurerPhase()).toBe(true);
-    else if (action === 'tile') expect(tileAction(rules, value)).toBe(true);
-    else if (action === 'end') {
+    } else if (action === 'tile') {
+        if (state.phase === 'energy') expect(rules.beginAdventurerPhase()).toBe(true);
+        expect(tileAction(rules, value)).toBe(true);
+    } else if (action === 'end') {
+        if (state.phase === 'energy') expect(rules.beginAdventurerPhase()).toBe(true);
         expect(state.lastSchoolTurn).toBeFalsy();
         expect(state.threatPreview.predictedDamage).toBeLessThan(state.player.hp);
         expect(rules.executeEndTurn()).toBe(true);
@@ -141,8 +143,9 @@ it.each([[3, 'xingtianWarrior'], [5, 'geomancer'], [8, 'geomancer'],
     '第 %i 局 %s 指引和骰盘指向同一步，自己试不代选目标', (id, role) => {
         const rules = setup(id, role);
         const { state } = rules;
-        followUntil(rules, s => s.phase === 'adventurer'
+        followUntil(rules, s => (s.phase === 'adventurer' || !rules.allocationIssue)
             && rules.getMonstersInRange().some(m => m.defense <= s.turn.subjugationRemaining));
+        if (state.phase === 'energy') expect(rules.beginAdventurerPhase()).toBe(true);
         expect(state.stats.turnsTaken).toBe(1);
         const { text } = battleView(state);
         const hint = schoolHint(state);
@@ -160,7 +163,7 @@ it.each([[3, 'xingtianWarrior'], [5, 'geomancer'], [8, 'geomancer'],
 it('预演另一格后再开指引，末轮不并排两个目标，关掉可找回原选择', () => {
     const rules = setup(1, 'swordMaster');
     const { state } = rules;
-    followUntil(rules, s => s.stats.turnsTaken === 2 && schoolHint(s)?.target === 'begin');
+    followUntil(rules, s => s.stats.turnsTaken === 2 && schoolHint(s)?.target === 'tile:1,5');
     const { game, text } = battleView(state);
     state.school.guide = false;
     const old = rules.allocationMoves.find(t => t.x === 0 && t.y === 3);

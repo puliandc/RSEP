@@ -54,6 +54,8 @@ function inputContext(state, arriving = false) {
     const { ui } = state;
     return [
         state.phase, state.energyDice, state.monsters, state.player, state.player.x, state.player.y,
+        // 按下时只可预演，抬起前键盘配齐或换骰，不能把旧触点当成移动或攻击。
+        state.dice?.speed, state.dice?.attack, state.dice?.defense, state.dice?.range,
         !arriving && state.player.isMoving, ui.dialog, ui.dialog?.pending,
         ui.showHelpModal, ui.helpTab, ui.shrineChoice, ui.classSelectionIndex, ui.selectedDiceId,
         ui.dialog?.page, state.archive?.region, state.archive?.mode, state.archive?.page, state.archive?.group,

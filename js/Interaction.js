@@ -1,3 +1,4 @@
+import { defeatPlaying, isMainDefeat } from './Defeat.js';
 import { schoolTarget, otherSchool } from './SchoolBook.js';
 import { availableHits } from './StrikePreview.js';
 import { homeIssue, needsVictoryCheck } from './HomeProgress.js';
@@ -66,6 +67,7 @@ export function reviveButton(state) {
 }
 
 export function resultTarget(state, primary) {
+    if (isMainDefeat(state)) return primary ? 'retry' : 'abandonRun';
     if (state.revisit) return primary ? 'revisit:' + state.revisit.index : 'backToClues';
     if (!state.archive && state.phase === 'victory' && homeIssue(state)) return primary ? 'retryHome' : 'title';
     if (state.archive?.study && state.riddle) return studyResult(state)[primary ? 'primary' : 'secondary'][1];
@@ -91,7 +93,7 @@ export function resultTarget(state, primary) {
 export function targetAt(state, x, y) {
     const { ui, phase, player } = state;
     const { layout, dialog } = ui;
-    if (!layout || state.revisit?.wonAt != null) return null;
+    if (!layout || defeatPlaying(state) || state.revisit?.wonAt != null) return null;
     const hit = rect => contains(rect, x, y);
     if (dialog) {
         if (dialog.pending) return hit(layout.dialog.cancel) ? dialog.waitAction?.() || null : null;
@@ -188,6 +190,7 @@ export function targetAt(state, x, y) {
         if (last && hit({ ...end.retryBtn, w: end.menuBtn.x + end.menuBtn.w - end.retryBtn.x })) return 'shelf';
         if (hit(end.retryBtn)) return resultTarget(state, true);
         if (hit(end.menuBtn)) return resultTarget(state, false);
+        if (isMainDefeat(state)) return null;
         if (state.canRecoverAtShrine && hit(end.recoverBtn)) return 'recover';
         if (state.canRevive && hit(reviveButton(state))) return 'revive';
         return null;
@@ -195,6 +198,7 @@ export function targetAt(state, x, y) {
     if (phase === 'between_levels') {
         const shrine = layout.betweenLevels;
         if (canRest(state) && hit(shrine.later)) return 'rest';
+        if (hit(shrine.enemy)) return 'shrineEnemy';
         if (hit(shrine.confirm)) return shrineAvailable(state, ui.shrineChoice) ? 'shrineConfirm' : null;
         const option = Object.keys(shrine.upgradeOptions).find(key => hit(shrine.upgradeOptions[key]));
         const choice = option ? 'upg_' + option : hit(shrine.heal) ? 'heal' : null;
@@ -222,13 +226,12 @@ export function targetAt(state, x, y) {
         if (button(layout.skillButton) || hit(layout.header)) return 'chapter';
     } else if (!state.practice && hit(layout.header)) return state.debug ? 'debug' : 'chapter';
     if (!state.practice && button(layout.skillButton)) return 'skill';
-    if (state.canTravel) {
-        if (button(layout.primaryButton)) return 'travel';
-        if (hit(layout.rerollBtn)) {
-            if (phase === 'adventurer') return 'end';
-            return state.energyDice.length === 3 && state.energyDice.every(d => d.assignedTo) ? 'begin' : null;
-        }
-    } else if (button(layout.primaryButton)) return phase === 'energy' ? 'begin' : 'end';
+    // 门派试招左侧仍是「看指引」，借用右侧空位。不让置灰按钮接收触摸。
+    if (state.turnSystem?.canReturnToOrigin && button(state.school ? layout.rerollBtn : layout.returnBtn)) return 'return';
+    if (state.canTravel && button(layout.primaryButton)) return 'travel';
+    if (state.canTravel ? hit(layout.rerollBtn) : button(layout.primaryButton)) {
+        return phase === 'adventurer' || (state.turnSystem && !state.turnSystem.allocationIssue) ? 'end' : null;
+    }
     if (phase === 'energy') {
         if (button(layout.autoAssignBtn) && autoAssignVisible(state)) return 'auto';
         if (state.canRetryBarrier && hit(layout.rerollBtn)) return 'retryBarrier';

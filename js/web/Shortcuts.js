@@ -3,7 +3,7 @@ import { studyResult } from '../StudyBook.js';
 import { pendingExtra } from '../ArchiveLayout.js';
 import { albumEntry } from '../ChapterAlbum.js';
 import { practiceHint } from '../Practice.js';
-import { slotHotKey } from '../GameConfig.js';
+import { GameConfig, slotHotKey } from '../GameConfig.js';
 import { ClassData } from '../ClassSystem.js';
 
 const turnPage = [['ArrowLeft', '上一页'], ['ArrowRight', '下一页']];
@@ -43,14 +43,14 @@ function practiceKeys(state) {
     if (target?.startsWith('slot:') && state.ui.selectedDiceId && state.stats.turnsTaken === 1) {
         rows.push([slotHotKey(target.slice(5)), action]);
     }
-    if (target === 'begin') rows.push([' ', '拔剑破阵']);
-    if (target === 'end') rows.push([' ', '收剑结束']);
-    if (target === 'preview') rows.push(['ArrowUp', '试走上格'], ['ArrowRight', '试走右格']);
-    if (target?.startsWith('tile:') && state.phase === 'adventurer') {
+    if (target === 'end') rows.push([' ', GameConfig.TEXT.END_TURN]);
+    if (target === 'choice') rows.push(['ArrowUp', '向上走一格'], ['ArrowRight', '向右走一格']);
+    if (target?.startsWith('tile:')) {
         const attack = state.monsters.some(m => m.hp > 0 && target === `tile:${m.x},${m.y}`);
         rows.push(attack ? ['Enter', '向金框出剑'] : ['ArrowUp', '向上走一格']);
     }
-    if (state.phase === 'energy' && state.stats.turnsTaken > 1 && target !== 'begin') rows.push(['a', '试配一次']);
+    if (state.phase === 'energy' && state.stats.turnsTaken > 1 && !target?.startsWith('tile:')) rows.push(['a', '试配一次']);
+    if (state.turnSystem.canReturnToOrigin) rows.push(['z', GameConfig.TEXT.RETURN]);
     return [...rows, ['Escape', '退出练习']];
 }
 
@@ -59,19 +59,19 @@ function battleKeys(state) {
     if (state.travelling) return [[' ', '停止赶路']];
     if (state.player.isMoving) return [];
     if (state.practice) return practiceKeys(state);
-    if (state.canTravel) return [[' ', state.onStairs ? '进入下一层' : '前往阶梯']];
     const rows = [];
+    if (state.turnSystem.canReturnToOrigin) rows.push(['z', GameConfig.TEXT.RETURN]);
+    if (state.canTravel) return [...rows, [' ', state.onStairs ? '进入下一层' : '前往阶梯']];
     if (state.school) rows.push(['g', state.school.guide ? '自己试' : '看指引'], ['t', '重来'],
         ['Escape', state.school.pairId ? '回到题册' : '退出试招']);
     else if (state.riddle) rows.push(['f', state.ui.riddleGuide ? '停止指引' : '破局提示']);
     else if (state.phase === 'energy') rows.push(['a', state.turnSystem.diceComparison?.alternate ? '切换方案' : '一键试配']);
-    if (state.canRetryBarrier) rows.push(['t', '免费重试本层']);
+    if (state.canRetryBarrier) rows.push(['t', '看广告重开本关']);
     if (state.turnSystem.classSystem.isSkillAvailable()) {
         const skill = ClassData[state.player.class].skills[0].name;
         rows.push(['f', state.swordMasterArmed ? '取消蓄势' : state.dice.range ? '撤回符骰' : skill]);
     }
-    if (state.phase === 'adventurer') rows.push([' ', '收剑结束']);
-    else if (state.energyDice.length === 3 && state.energyDice.every(d => d.assignedTo)) rows.push([' ', '拔剑破阵']);
+    if (state.phase === 'adventurer' || !state.turnSystem.allocationIssue) rows.push([' ', GameConfig.TEXT.END_TURN]);
     return rows;
 }
 

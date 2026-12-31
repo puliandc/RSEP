@@ -15,6 +15,8 @@ import { isGuide, spareOnRoute } from '../RiddleGoal.js';
 import { drawRiddleHint, drawRiddleMarks, drawRiddleResult, drawRiddleStrip, riddleActionText } from './RiddleUI.js';
 import { drawCourtLights, drawMoonCourt, drawStoneWard, drawSpirit } from './MoonCourt.js';
 import { drawAsset, drawSprite } from './drawAsset.js';
+import { defeatPlaying } from '../Defeat.js';
+import { drawDefeatedPlayer } from './DefeatedPlayer.js';
 import { ClassData } from '../ClassSystem.js';
 import { keepWitness } from '../Revisit.js';
 import { availableHits } from '../StrikePreview.js';
@@ -168,7 +170,7 @@ export class Renderer {
                 drawBetweenLevelsModal(this, layout.betweenLevels);
             } else if (this.state.phase === 'victory' && layout.endGame) {
                 drawEndGameModal(this, layout.endGame, true);
-            } else if (this.state.phase === 'game_over' && layout.endGame) {
+            } else if (this.state.phase === 'game_over' && layout.endGame && !defeatPlaying(this.state)) {
                 drawEndGameModal(this, layout.endGame, false);
             }
             if (finishTime != null && Date.now() - finishTime >= GameConfig.UI.TRAINING_RESULT_MS) {
@@ -314,7 +316,6 @@ export class Renderer {
 
     drawPlayer() {
         const p = this.state.player;
-        if (p.hp <= 0) return;
 
         const ts = GameConfig.TILE_SIZE;
         const ox = GameConfig.GRID_OFFSET_X;
@@ -324,6 +325,11 @@ export class Renderer {
         const posY = (p.visualY !== undefined) ? p.visualY : p.y;
         const cx = Math.round(ox + posX * ts + ts / 2);
         const cy = Math.round(oy + posY * ts + ts / 2);
+        const spriteSize = ts - 4;
+        if (p.hp <= 0) {
+            drawDefeatedPlayer(this, cx, cy, spriteSize);
+            return;
+        }
 
         // 脚下阵法光环（高辨识度区分敌我）
         this.ctx.save();
@@ -340,10 +346,9 @@ export class Renderer {
         if (this.state.spriteAnimationManager) {
             const spriteId = CLASS_SPRITE_MAP[p.class];
             if (spriteId) {
-                const spriteSize = ts - 4;
                 const sx = Math.round(cx - spriteSize / 2);
                 const sy = Math.round(cy - spriteSize / 2 - 2);
-                spriteDrawn = drawSprite(this.ctx, this.state.spriteAnimationManager, 'player', sx, sy, spriteSize);
+                spriteDrawn = drawSprite(this.ctx, this.state.spriteAnimationManager, 'player', sx, sy, spriteSize, p.facingLeft);
             }
         }
 
@@ -873,40 +878,31 @@ export class Renderer {
         // 6. Primary Action Button
         const button = layout.primaryButton;
         const unassignedCount = this.state.energyDice.filter(d => !d.assignedTo).length;
-        const canBegin = this.state.phase === 'energy' && this.state.energyDice.length > 0 && unassignedCount === 0;
-        const canEnd = this.state.phase === 'adventurer' && !this.state.player.isMoving;
-        const buttonEnabled = (canBegin && practiceAllows(this.state, 'begin')) ||
-            (canEnd && practiceAllows(this.state, 'end'));
+        const ready = this.state.phase === 'adventurer' || (this.state.phase === 'energy'
+            && this.state.energyDice.length === 3 && !unassignedCount && !this.state.turnSystem?.allocationIssue);
+        const buttonEnabled = ready && !this.state.player.isMoving && practiceAllows(this.state, 'end');
 
-        let buttonText = GameConfig.TEXT.BEGIN;
+        let buttonText = GameConfig.TEXT.END_TURN;
         let subText = '';
         if (this.state.phase === 'rolling') {
             buttonText = '气运流转中…';
-        } else if (this.state.phase === 'energy') {
-            buttonText = GameConfig.TEXT.BEGIN;
-            if (!canBegin) subText = `还有 ${unassignedCount} 颗骰子待分配`;
-            else if (this.state.turnSystem?.shownStrike?.retreat) {
-                const cue = this.state.turnSystem.shownStrike;
-                subText = cue.retreat.halfRetreat ? `进攻后退一步 · 仍损${cue.afterLoss}`
-                    : cue.tile.cost ? '走金框，出剑，再撤步' : '先斩妖，再点金框撤步';
-            } else if (this.state.turnSystem?.shownStrike?.beforeMove) subText = '拔剑后先攻，再撤步';
-            else subText = this.state.turnSystem?.plannedLanding ? '先锁定，再点格移动' : '锁定配骰，开始行动';
+        } else if (this.state.phase === 'energy' && !ready) {
+            subText = unassignedCount ? `还有 ${unassignedCount} 颗骰子待分配` : '请调整配骰';
         } else if (this.state.phase === 'adventurer' && this.state.player.isMoving) {
             buttonText = this.state.ui.strikeOnArrival ? '落地出剑' : '行进中…';
-        } else if (this.state.phase === 'adventurer') {
-            buttonText = GameConfig.TEXT.END_TURN;
+        } else if (ready) {
             const attacksPossible = this.state.turnSystem
                 ? this.state.turnSystem.getMonstersInRange().some(m => canStrikeInRange(this.state, m))
                 : false;
             const loss = this.state.threatPreview.predictedDamage;
             if (this.state.lastSchoolTurn) subText = '末轮 · 收剑即败';
             else if (this.state.riddle) subText = riddleActionText(this.state);
-            else if (loss >= this.state.player.hp) subText = '原地收剑会倒下';
+            else if (loss >= this.state.player.hp) subText = '原地结束会倒下';
             else if (this.state.selectedTile?.halfRetreat) subText = `原地损${loss} · 撤步留退路`;
             else if (this.state.selectedTile?.withdraw && loss) subText = `原地损${loss} · 可先撤步`;
             else if (this.state.turnSystem?.holdStrike) subText = '保留降伏，触发地印';
             else if (attacksPossible) subText = '仍有目标可以出招';
-            else subText = loss ? `原地将损 ${loss} 点道行` : '原地收剑免伤';
+            else subText = loss ? `原地将损 ${loss} 点道行` : '原地结束免伤';
         } else if (this.state.phase === 'monster_move') {
             buttonText = '群妖行动中…';
         }
@@ -925,19 +921,27 @@ export class Renderer {
             buttonText = '停下';
             subText = player.isMoving ? '走完这段路就停' : '自动赶路中';
         } else if (canTravel && !player.isMoving) {
-            drawAction(this.ctx, layout.rerollBtn, this.state.phase === 'energy' ? '手动拔剑' : '手动收剑', {
+            drawAction(this.ctx, layout.rerollBtn, GameConfig.TEXT.END_TURN, {
                 primary: false, enabled: buttonEnabled, fontSize: 26
             });
             buttonText = onStairs ? '踏入阶梯' : '前往阶梯';
             subText = onStairs ? '无需额外轻功' : '自动配骰 · 计入回合';
         }
+        if (!enteringStairs && !travelling && layout.returnBtn) {
+            const enabled = this.state.turnSystem?.canReturnToOrigin;
+            const origin = this.state.turnOrigin;
+            drawAction(this.ctx, this.state.school ? layout.rerollBtn : layout.returnBtn, GameConfig.TEXT.RETURN, {
+                primary: false, enabled: Boolean(enabled), fontSize: 29, subFontSize: 23,
+                subLabel: origin?.locked ? '上次出剑处' : enabled ? `退还${origin.footworkRemaining - this.state.turn.footworkRemaining}轻功` : ''
+            });
+        }
         drawAction(this.ctx, button, buttonText, {
             subLabel: subText, enabled: !enteringStairs && (travelling || (canTravel && !player.isMoving) || buttonEnabled), fontSize: 36, subFontSize: 28,
-            variant: this.state.phase === 'adventurer' ? 'cinnabar' : null
+            variant: ready ? 'cinnabar' : null
         });
         if (this.state.canRetryBarrier) {
             drawAction(this.ctx, layout.rerollBtn, '重试本层', {
-                subLabel: '免费', primary: false, fontSize: 30, subFontSize: 27
+                subLabel: this.state.debug ? '模拟广告' : '看广告', primary: false, fontSize: 30, subFontSize: 27
             });
         } else if (this.state.canReroll) {
             drawAction(this.ctx, layout.rerollBtn, this.state.debug ? '模拟重投' : '广告重投', {

@@ -58,7 +58,7 @@ it('两枚普通骰满点也不能同时斩妖、撤步和挡住合击，不让�
     const advice = rewardAdvice(state, 'reroll');
     expect(advice).toMatchObject({ hopeless: true, highlight: false });
     expect(advice.line2).toContain('普通骰全6');
-    expect(advice.detail).toMatch(/保留3点金骰.*免费重试/);
+    expect(advice.detail).toMatch(/保留3点金骰.*重投也无法避开致命合击/);
     expect(state.energyDice).toBe(dice);
     expect(dice.map(die => die.value)).toEqual([3, 1, 1]);
     expect(state.threatPreview).toBe(preview);

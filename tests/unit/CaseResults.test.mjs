@@ -61,13 +61,37 @@ describe('入案择派', () => {
     });
 });
 
-describe('异闻古祠', () => {
-    it('只在茅山道士将升满射程时预告本局符箓停用，不挤掉目标和回春提醒', () => {
+describe('画境古祠', () => {
+    it('主卷只报一次层名，默认展开敌情，改选和收起时都不重复攻略或战败承诺', () => {
+        const view = makeView(null);
+        const { state, lines } = view;
+        state.phase = 'between_levels';
+        state.checkpoint = { atShrine: true };
+        Object.assign(state.player, { baseSpeed: 1, hp: 3, baseRange: 2 });
+        drawBetweenLevelsModal(view, shrine);
+        expect(view.words()).toEqual(expect.arrayContaining([
+            '稍后再选', '道行 3 / 6', '第二层 · 枯骨林', '轻功', '降伏', '护体', '射程', '2 → 3',
+            '回春', '道行 3 → 6', '下层敌情', '收起', '飞头蛮兵 × 2', '血 3  攻 5  防 3  射程 4', '请先选择'
+        ]));
+        expect(view.words().filter(s => s === '1 → 2')).toHaveLength(3);
+        for (const [choice, effect] of [['upg_defense', '护体 +1'], ['heal', '回满道行']]) {
+            state.ui.shrineChoice = choice;
+            state.ui.shrineEnemyHidden = true;
+            lines.length = 0;
+            drawBetweenLevelsModal(view, shrine);
+            expect(view.words()).toContain(`${effect} · 确认出发`);
+            expect(view.words()).toContain('展开');
+            expect(view.words().filter(s => s.includes('枯骨林'))).toEqual(['第二层 · 枯骨林']);
+            expect(view.words().join('')).not.toMatch(/飞头蛮兵|战败|改选回春|破防|隔墙|返回古祠|入第/);
+        }
+    });
+
+    it('茅山升满射程时保留停用提示和存档警告，满值时不再展示虚假的强化结果', () => {
         const view = makeView(null);
         const { state, lines } = view;
         state.levelIndex = 3;
         state.ui.shrineChoice = 'upg_range';
-        state.player.hp = 4;
+        state.checkpointSaved = false;
         for (const [role, range] of [['maoshanDaoist', 3], ['maoshanDaoist', 4], ['maoshanDaoist', 5], ['swordMaster', 4]]) {
             state.player.class = role;
             state.player.baseRange = range;
@@ -75,32 +99,25 @@ describe('异闻古祠', () => {
             drawBetweenLevelsModal(view, shrine);
             const warnings = lines.filter(line => line.text.includes('符箓'));
             expect(warnings).toHaveLength(role === 'maoshanDaoist' && range === 4 ? 1 : 0);
+            const save = lines.find(line => line.text === '进度尚未保存，请勿关闭游戏');
+            expect(save.y + save.size / 2).toBeLessThan(shrine.confirm.y);
             if (warnings.length) {
                 const [warning] = warnings;
                 expect(warning.text).toBe('升满后本局符箓停用');
-                expect(warning.text.length * warning.size).toBeLessThanOrEqual(warning.width);
-                expect(view.words().join('')).toMatch(/起点可多瞄准神龙，需降伏5.*战败可改选回春/);
+                expect(warning.y + warning.size).toBeLessThan(save.y);
             }
             if (range === 5) {
-                expect(view.words()).toContain('最远相距 5 格');
-                expect(view.words().filter(text => text.includes('射程已满'))).toHaveLength(1);
-                expect(view.words().join('')).not.toMatch(/射程\s*5 → 6|隔6格/);
+                expect(view.words()).toEqual(expect.arrayContaining(['5 · 已满', '道行已满', '请先选择']));
+                expect(view.words().join('')).not.toMatch(/5 → 6|射程 \+1/);
             }
         }
+        state.debug = true;
+        lines.length = 0;
+        drawBetweenLevelsModal(view, shrine);
+        expect(view.words().join('')).not.toMatch(/尚未保存/);
     });
 
-    it('按全队最高防计算当前及强化后的降伏门槛', () => {
-        const view = makeView();
-        view.state.nextLevel = getCaseBoard(1, 2);
-        view.state.ui.shrineChoice = 'upg_attack';
-        drawBetweenLevelsModal(view, shrine);
-        expect(view.words()).toEqual(expect.arrayContaining(['灯魅、巨型蝎子', '最高防4 · 现需3点骰', '降伏配 2 可破防']));
-        view.state.player.baseAttack = 4;
-        drawBetweenLevelsModal(view, shrine);
-        expect(view.words()).toContain('最高防4 · 基础可破防');
-    });
-
-    it('48 案每次过层只报实际怪种、数量和首领，标题与门槛的宽度不相交', () => {
+    it('48 案每次过层展示真实怪种、数量与首领，混编按各属性报最高值', () => {
         for (let id = 1; id <= CASE_COUNT; id++) {
             const view = makeView(id);
             for (let floor = 2; floor <= 12; floor++) {
@@ -109,16 +126,20 @@ describe('异闻古祠', () => {
                 view.state.nextLevel = next;
                 view.lines.length = 0;
                 drawBetweenLevelsModal(view, shrine);
-                const [title, threshold] = view.lines.filter(line => line.y === shrine.panel.y + 294);
-                assert.ok(title.text.includes(next.name) && title.x + title.width < threshold.x - threshold.width);
-                assert.ok(threshold.text.includes('最高防' + Math.max(...next.monsters.map(m => m.defense))));
-                const group = view.lines.find(line => line.y === shrine.panel.y + 339);
+                const title = view.lines.find(line => line.text.includes(next.name));
+                assert.ok(title.y < shrine.upgradeOptions.speed.y && title.text.length * title.size <= title.width);
+                const [group, stats] = view.lines.filter(line => line.y > shrine.enemy.y + shrine.enemy.h);
                 assert.ok(group.size >= 26 && group.text.length * group.size <= group.width);
                 assert.equal(group.text.includes('首领'), next.isBoss);
                 const names = next.monsters.map(m => m.name);
                 for (const name of new Set(names)) {
                     const count = names.filter(n => n === name).length;
-                    assert.ok(group.text.includes(count > 1 ? name + '×' + count : name));
+                    assert.ok(group.text.replaceAll(' ', '').includes(count > 1 ? name + '×' + count : name));
+                }
+                if (new Set(names).size > 1) {
+                    assert.ok(stats.text.includes('最高攻 ' + Math.max(...next.monsters.map(m => m.attack))));
+                    assert.ok(stats.text.includes('最高防 ' + Math.max(...next.monsters.map(m => m.defense))));
+                    assert.ok(stats.text.includes('最远射程 ' + Math.max(...next.monsters.map(m => m.range))));
                 }
             }
         }

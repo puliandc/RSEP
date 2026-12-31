@@ -88,6 +88,7 @@ export class TurnSystem {
         this.state.rollEndTime = Date.now() + (this.state.travelling ? 280 : 600);
 
         this.state.selectedTile = null;
+        this.state.turnOrigin = null;
         this.state.turn.barrier = null;
         this.state.turn.rerollUsed = false;
         this.state.turn.skillUsed = false;
@@ -100,6 +101,7 @@ export class TurnSystem {
         if (!this.rollCue) this.eventBus?.emit('AUDIO_SFX', { name: 'dice_roll' });
 
         this.updateMonsterIntents();
+        this.eventBus?.emit('TURN_READY', {});
     }
 
     update() {
@@ -285,6 +287,7 @@ export class TurnSystem {
     }
 
     assignDieToSlot(dieId, slotKey) {
+        if (this.state.phase === 'adventurer') return false;
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
 
@@ -322,6 +325,7 @@ export class TurnSystem {
     }
 
     assignOrSwapDie(dieId, slotKey) {
+        if (this.state.phase === 'adventurer') return false;
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
 
@@ -382,6 +386,7 @@ export class TurnSystem {
     }
 
     clearDieAssignment(dieId) {
+        if (this.state.phase === 'adventurer') return false;
         const die = this.state.energyDice.find(d => d.id === dieId);
         if (!die) return false;
         const wasAssigned = Boolean(die.assignedTo);
@@ -467,39 +472,67 @@ export class TurnSystem {
         return tile.x === strike.tile.x && tile.y === strike.tile.y ? strike : null;
     }
 
-    beginAdventurerPhase() {
-        if (this.state.school?.finishedAt != null) return false;
-        const allAssigned = this.state.energyDice.length > 0 && this.state.energyDice.every(d => d.assignedTo);
-        if (!allAssigned) {
-            if (this.eventBus) {
-                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
-                this.eventBus.emit('TOAST_SHOW', { message: '请先分配全部三颗气运骰！', type: 'warning' });
+    get allocationIssue() {
+        const dice = this.state.energyDice;
+        if (dice.length !== 3 || dice.some(d => !d.assignedTo)) return '请先分配全部三颗气运骰！';
+        const slots = new Set(dice.map(die => die.assignedTo));
+        if (slots.has('range') && (!this.canAssignTo('range') || slots.size !== 3)) return '射程分配无效！';
+        if (slots.size !== 3 || dice.some(d => !this.canAssignTo(d.assignedTo))) return '每个属性槽必须各放一颗骰子！';
+        return null;
+    }
+
+    // 移动只暂时固定配骰。每次有效出剑都把返回点推进到当前格，旧位置和攻击结果不可撤销。
+    markTurnOrigin(locked) {
+        const { player, turn, evidence } = this.state;
+        this.state.turnOrigin = {
+            x: player.x, y: player.y, footworkRemaining: turn.footworkRemaining, locked,
+            evidenceTaken: Boolean(evidence?.taken)
+        };
+    }
+
+    get canReturnToOrigin() {
+        const { phase, turnOrigin, turn, player, travelling, practice, school, revisit } = this.state;
+        return phase === 'adventurer' && !player.isMoving && !travelling && practice?.finishedAt == null
+            && school?.finishedAt == null && revisit?.wonAt == null && Boolean(turnOrigin)
+            && turn.footworkRemaining < turnOrigin.footworkRemaining;
+    }
+
+    returnToOrigin() {
+        if (!this.canReturnToOrigin) return false;
+        const { player, turn, turnOrigin: origin, evidence, stats, ui } = this.state;
+        Object.assign(player, { x: origin.x, y: origin.y, visualX: origin.x, visualY: origin.y });
+        if (evidence) evidence.taken = origin.evidenceTaken;
+        turn.footworkRemaining = origin.footworkRemaining;
+        this.state.selectedTile = null;
+        this.clearInspection();
+        if (ui) ui.strikeOnArrival = null;
+        this.holdStrike = false;
+        this.strikeCue = null;
+        if (!origin.locked) {
+            // 只退还本次行动暂扣的符箓。重投、耗血、奖励次数都保留。
+            if (this.state.energyDice.some(d => d.assignedTo === 'range')) {
+                this.state.levelSkillUsed = false;
+                stats.skillsUsed--;
             }
+            this.state.phase = 'energy';
+            this.state.turnOrigin = null;
+            this.recomputeAllocations();
+        }
+        this.updateMonsterIntents();
+        return true;
+    }
+
+    beginAdventurerPhase() {
+        if (this.state.school?.finishedAt != null || this.state.phase === 'adventurer') return false;
+        const issue = this.allocationIssue;
+        if (issue) {
+            this.eventBus?.emit('AUDIO_SFX', { name: 'error' });
+            this.eventBus?.emit('TOAST_SHOW', { message: issue, type: 'warning' });
             return false;
         }
-
-        const assignedSlots = new Set(this.state.energyDice.map(d => d.assignedTo));
-        const hasRange = assignedSlots.has('range');
-        const hasFootwork = assignedSlots.has('footwork');
-        const hasSubjugation = assignedSlots.has('subjugation');
-        const hasGoldenBell = assignedSlots.has('goldenBell');
-
-        if (hasRange) {
-            if (!this.canAssignTo('range') || assignedSlots.size < 3) {
-                if (this.eventBus) {
-                    this.eventBus.emit('AUDIO_SFX', { name: 'error' });
-                    this.eventBus.emit('TOAST_SHOW', { message: '射程分配无效！', type: 'warning' });
-                }
-                return false;
-            }
+        if (this.state.energyDice.some(d => d.assignedTo === 'range')) {
             this.state.levelSkillUsed = true;
             this.state.stats.skillsUsed = (this.state.stats.skillsUsed || 0) + 1;
-        } else if (!hasFootwork || !hasSubjugation || !hasGoldenBell) {
-            if (this.eventBus) {
-                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
-                this.eventBus.emit('TOAST_SHOW', { message: '每个属性槽必须各放一颗骰子！', type: 'warning' });
-            }
-            return false;
         }
 
         const strike = this.shownStrike;
@@ -508,6 +541,7 @@ export class TurnSystem {
         this.state.phase = 'adventurer';
         this.state.turn.footworkRemaining = this.state.turn.footworkTotal;
         this.state.turn.subjugationRemaining = this.state.turn.subjugationTotal;
+        this.markTurnOrigin(false);
         if (this.state.ui) {
             this.state.ui.selectedDiceId = null;
         }
@@ -599,13 +633,9 @@ export class TurnSystem {
         });
     }
 
-    attackMonster(monsterIdOrObj) {
-        if (this.state.phase !== 'adventurer' || this.state.player.isMoving) return false;
-
-        const targetId = (monsterIdOrObj && typeof monsterIdOrObj === 'object') ? monsterIdOrObj.id : monsterIdOrObj;
-        const monster = this.state.monsters.find(m => m.id === targetId);
-        if (!monster || monster.hp <= 0) return false;
-
+    // 配骰时也可先检查目标。误点超出射程、被墙挡住或无法破防的妖物不会锁住配骰。
+    canAttack(monster) {
+        if (!monster || monster.hp <= 0 || this.state.player.isMoving) return false;
         const p = this.state.player;
         const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
         if (dist > this.state.turn.range) {
@@ -636,7 +666,19 @@ export class TurnSystem {
             this.eventBus?.emit('TOAST_SHOW', { message: '先经过「证」字格，再斩最后一妖', type: 'info' });
             return false;
         }
+        return true;
+    }
+
+    attackMonster(monsterIdOrObj) {
+        if (this.state.phase !== 'adventurer') return false;
+        const id = typeof monsterIdOrObj === 'object' ? monsterIdOrObj?.id : monsterIdOrObj;
+        const monster = this.state.monsters.find(m => m.id === id);
+        if (!this.canAttack(monster)) return false;
+        const p = this.state.player;
+        const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
+        const cost = Math.max(0, monster.defense);
         this.spendSubjugation(cost);
+        this.markTurnOrigin(true);
         const cue = this.strikeCue;
         const matched = cue && cue.monster === monster
             && (cue.beforeMove || (cue.tile.x === p.x && cue.tile.y === p.y));
@@ -725,6 +767,8 @@ export class TurnSystem {
         if (!this.state.skillsLocked) this.classSystem.onTurnEnd();
 
         this.state.phase = 'monster_move';
+        this.state.turnOrigin = null;
+        this.eventBus?.emit('TURN_COMMITTED', {});
         this.startMonsterMovement();
         return true;
     }
@@ -1139,7 +1183,7 @@ export class TurnSystem {
         this.plannedLanding = tile
             ? { x: tile.x, y: tile.y, cost: tile.cost, threat: this.calculateThreatPreview(null, tile, true) }
             : null;
-        // 拔剑后只把与当前金框匹配的路线说明带到行动阶段。
+        // 开始行动后只把与当前金框匹配的路线说明带到行动阶段。
         const plan = this.diceComparison;
         if (tile && plan && !plan.showingAlternate
             && tile.x === plan.primaryLanding?.x && tile.y === plan.primaryLanding?.y) {

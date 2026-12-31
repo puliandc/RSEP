@@ -181,7 +181,7 @@ describe('四门试招', () => {
         cast();
         expect(schoolHint(state).action).toBe('选3点骰配轻功');
         equip(...values);
-        expect(schoolHint(state).target).toBe('begin');
+        expect(schoolHint(state).target).toBe('tile:0,4');
         draw();
         expect(schoolHint(state).target).toBe('tile:0,4');
         move(0, 4);
@@ -205,7 +205,7 @@ describe('四门试招', () => {
         ['maoshanDaoist', [1, 4, null, 3]],
         ['geomancer', [2, 5, 1]],
         ['swordMaster', [3, 6, 2]]
-    ])('%s 已能取胜的其他配法也提示拔剑', (id, values) => {
+    ])('%s 已能取胜的其他配法直接提示目标格', (id, values) => {
         const { state, rules, cast, draw, equip, end } = open(id);
         if (id !== 'maoshanDaoist') cast();
         if (id === 'swordMaster') {
@@ -214,7 +214,7 @@ describe('四门试招', () => {
             end();
         }
         equip(...values);
-        expect(schoolHint(state).target).toBe('begin');
+        expect(schoolHint(state).target).toMatch(/^tile:/);
     });
 
     it('御剑原地先斩飞头，护体六转为真金骰，再破七甲', () => {

@@ -198,10 +198,13 @@ it('山魈岭在换攻势前说清代价，撤一步不谎报免伤，下一手�
     expect(storage.setItem).not.toHaveBeenCalled();
 });
 
-it('一血僵局可先取消，再免费回本层。奖励快照不复活，已用次数不返还', () => {
+it('一血僵局可先取消，确认后看广告回本层。奖励快照不复活，已用次数不返还', () => {
     const { game, state, storage } = example('barrier=1');
     state.rewardVideoAvailable = true;
-    game.watchRewardVideo = vi.fn();
+    game.inputManager = { cancelTouch() {} };
+    game.audioManager.setHidden = vi.fn();
+    state.toastManager = { clear() {} };
+    vi.spyOn(game, 'watchRewardVideo');
     const { rerollBtn, dialog } = state.ui.layout;
     const tap = ({ x, y, w, h }) => game.onPointerDown(x + w / 2, y + h / 2);
     expect(state.turn.barrier).toEqual({ max: 7, minimum: 8 });
@@ -211,9 +214,9 @@ it('一血僵局可先取消，再免费回本层。奖励快照不复活，已�
     const words = [];
     const ctx = new Proxy({ fillText: t => words.push(t) }, { get: (obj, key) => obj[key] ?? (() => {}) });
     drawActionStrip({ state, ctx }, state.ui.layout);
-    expect(words.slice(-2)).toEqual(['进退至少8轻功，最多7', '重投无解 · 可免费重试']);
+    expect(words.slice(-2)).toEqual(['进退至少8轻功，最多7', '重投无解 · 可看广告重开']);
     tap(rerollBtn);
-    expect(state.ui.dialog).toEqual({ kind: 'retryBarrier' });
+    expect(state.ui.dialog).toEqual({ kind: 'restart' });
     tap(dialog.cancel);
     expect(state.ui.dialog).toBeNull();
     expect(state.player.hp).toBe(1);
@@ -227,7 +230,7 @@ it('一血僵局可先取消，再免费回本层。奖励快照不复活，已�
     expect(state.checkpoint).toMatchObject({ rerollUsed: true, reviveUsed: true });
     expect(state.checkpoint.rewardTurn).toBeUndefined();
     expect(state.monsters.map(m => m.hp)).toEqual([5, 5]);
-    expect(game.watchRewardVideo).not.toHaveBeenCalled();
+    expect(game.watchRewardVideo).toHaveBeenCalledOnce();
     expect(storage.setItem).not.toHaveBeenCalled();
 });
 
@@ -295,4 +298,14 @@ it('同局两派与画角预览只在本地调试可直达，未选的式不代�
     for (const p of ['reader=0', 'reader=25', 'reader=none', 'pair=0']) expect(example(p).state.ui.dialog).toBeFalsy();
     expect(example('reader=all', false).state.schoolProgress).toBeFalsy();
     expect(example('reader=all', true, true).state.schoolProgress).toBeFalsy();
+});
+
+it('分击试玩可直接左右出剑或结束回合，重开基准是三道行与原强化，调试不落盘', () => {
+    const { game, state, storage } = example('battle=1');
+    expect(state.checkpoint).toMatchObject({ hp: 3, levelIndex: 2, baseAttack: 2, battle: { hp: 1 } });
+    expect(state.threatPreview.predictedDamage).toBeGreaterThanOrEqual(1);
+    expect(game.turnSystem.allocationIssue).toBeFalsy();
+    expect(game.turnSystem.getMonstersInRange()).toHaveLength(2);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(example('battle=1', false).state.phase).toBe('title');
 });

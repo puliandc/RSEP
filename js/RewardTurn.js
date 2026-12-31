@@ -29,7 +29,7 @@ function within(value, min, max) {
     return Number.isInteger(value) && value >= min && value <= max;
 }
 
-function validBattle(state, data) {
+export function validBattle(state, data, allowCleared = false) {
     if (!Array.isArray(data.enemies) || data.enemies.length !== state.monsters.length) return false;
     const occupied = new Set(state.walls.map(({ x, y }) => y * state.grid.cols + x));
     function place({ x, y, hp }) {
@@ -44,7 +44,7 @@ function validBattle(state, data) {
     return state.monsters.every(({ id, type, maxHp }, i) => {
         const m = data.enemies[i];
         return m?.id === id && m.type === type && within(m.hp, 0, maxHp) && place(m);
-    }) && data.enemies.some(m => m.hp > 0);
+    }) && (allowCleared || data.enemies.some(m => m.hp > 0));
 }
 
 // 已领回合暂存期间可能先重访补证。入册后地图不再放证格，只认本案本层的那一位。
@@ -95,6 +95,10 @@ export function restoreRewardTurn(state) {
     if (!stats || Object.keys(state.checkpoint.stats).some(key => !(stats[key] >= state.checkpoint.stats[key]))) return false;
     const former = previousFarSigil(state.caseId, state.levelIndex);
     if (former && state.sigils && data.movedFarSigil !== true) state.sigils = [state.sigils[0], former];
+    return restoreBattlePieces(state, data, stats);
+}
+
+export function restoreBattlePieces(state, data, stats) {
     state.stats = stats;
     restorePosition(state.player, data);
     state.monsters.forEach((m, i) => restorePosition(m, data.enemies[i]));

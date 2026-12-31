@@ -37,7 +37,7 @@ function shown(state) {
     return painted.sort();
 }
 
-it('首轮保留预演两格，后两轮配骰与拔剑只标出教学允许的落点', () => {
+it('首轮保留两格直接移动，后两轮只标出教学允许的落点', () => {
     const state = start();
     const rules = state.turnSystem;
     for (let round = 1; round <= 3; round++) {
@@ -48,9 +48,9 @@ it('首轮保留预演两格，后两轮配骰与拔剑只标出教学允许的�
         if (round === 1) {
             ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) =>
                 rules.assignDieToSlot(state.energyDice[i].id, slot));
-            expect(practiceHint(state).target).toBe('preview');
+            expect(practiceHint(state).target).toBe('choice');
             rules.setLandingPreview({ x: 1, y: 5 });
-            expect(practiceAllows(state, 'begin')).toBe(false);
+            expect(practiceAllows(state, 'end')).toBe(false);
         } else {
             if (round === 3) {
                 rules.assignDieToSlot(state.energyDice[0].id, 'footwork');
@@ -61,8 +61,8 @@ it('首轮保留预演两格，后两轮配骰与拔剑只标出教学允许的�
         }
         expect(shown(state)).toEqual(round === 1 ? ['0,4', '1,5'] : allowed);
         rules.setLandingPreview(step);
-        expect(practiceHint(state).target).toBe('begin');
-        expect(practiceAllows(state, 'begin')).toBe(true);
+        expect(practiceHint(state).target).toBe(round === 1 ? 'choice' : 'tile:' + allowed[0]);
+        expect(practiceAllows(state, 'tile:' + allowed[0])).toBe(true);
         const landing = rules.plannedLanding;
         expect(rules.beginAdventurerPhase()).toBe(true);
         state.selectedTile = landing;

@@ -4,6 +4,7 @@ import { TurnSystem } from '../../js/TurnSystem.js';
 import { MonsterData } from '../../js/monsters/MonsterData.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 import { getCaseBoard } from '../../js/levels/CaseBoards.js';
+import { sigilEffect } from '../../js/CaseSigils.js';
 import { rewardAdvice } from '../../js/RewardAdvice.js';
 
 function enemy(type, x = 1, y = 0) {
@@ -365,7 +366,7 @@ describe('重投能否救急', () => {
         const result = advice(state);
         expect(result).toMatchObject({ hopeless: true, highlight: false });
         expect(result.line2).not.toContain('%');
-        expect(result.detail).toContain('免费重试');
+        expect(result.detail).toBe('重投也无法避开致命合击');
         expect(JSON.stringify([state.monsters, state.player, state.energyDice, state.turn, state.stats])).toBe(before);
         begin(state, [6, 6, 6]);
         const rules = state.turnSystem;
@@ -656,16 +657,16 @@ describe('第二层两枚骰分别达标', () => {
         return state;
     }
 
-    it('一血不够斩掉飞头时说明上移的两颗骰条件，给出重投机会和退强化选项', () => {
+    it('主卷一血不够斩掉飞头时说明两颗骰的条件和落点，不再承诺改选回春', () => {
         const state = opening('baseAttack');
         expect(advice(state)).toMatchObject({
-            line2: '点上2格，轻功骰≥3，护体骰≥5', detail: '重投约59%达标，败后可退强化回春',
+            line2: '点上2格，轻功骰≥3，护体骰≥5', detail: '重投约59%达标，仍需走到该格',
             highlight: true, hopeless: false
         });
         for (const [gold, expected] of [[1, 33], [3, 56], [6, 89]]) {
             Object.assign(state.energyDice[0], { value: gold, isSaved: true });
             const result = advice(state);
-            expect(result.detail).toContain(`保留${gold}点金骰，约${expected}%达标`);
+            expect(result.detail).toBe(`保留${gold}点金骰，约${expected}%达标，仍需走到该格`);
         }
         const wind = opening('baseAttack');
         wind.player.class = 'geomancer';
@@ -707,7 +708,7 @@ describe('第二层两枚骰分别达标', () => {
     });
 });
 
-describe('原地复活', () => {
+describe('主卷战败不再发放原地复活', () => {
     function surrounded(hero = 'swordMaster') {
         const state = desperate(11);
         // 旧存档按保存的位置恢复三只山魈，石壁仍由当前关卡提供。
@@ -730,26 +731,19 @@ describe('原地复活', () => {
     }
 
     it.each(['swordMaster', 'maoshanDaoist', 'geomancer', 'xingtianWarrior'])(
-        '第十一层旧档三山魈包围 %s，满点、重投或延长射程仍无法活过复活回合', hero => {
+        '第十一层旧档三山魈包围 %s，剩余金骰或广告次数都不能用于原地续战', hero => {
             const state = surrounded(hero);
             const rules = state.turnSystem;
             if (hero === 'swordMaster') expect(state.savedDie.value).toBe(6);
             const before = JSON.stringify([state.player, state.monsters, state.savedDie, state.checkpoint, state.turn]);
-            const result = advice(state, 'revive');
-            expect(result).toMatchObject({ hopeless: true, highlight: false });
-            expect(result.line2).toContain('倒下');
-            expect(result.detail).toContain('免费重试');
+            expect(state.canRevive).toBe(false);
+            expect(state.canRecoverAtShrine).toBe(false);
+            expect(rules.applyVideoReward('revive')).toBe(false);
+            expect(state.phase).toBe('game_over');
             expect(JSON.stringify([state.player, state.monsters, state.savedDie, state.checkpoint, state.turn])).toBe(before);
-            expect(state.canRevive).toBe(true);
-            // 单独验证此时发奖的真实规则，玩家仍能免费重试，不消耗复活。
-            expect(rules.applyVideoReward('revive')).toBe(true);
-            const tiles = [state.player, ...rules.findReachableTiles(7)];
-            expect(tiles).toHaveLength(10);
-            expect(tiles.every(tile => rules.calculateThreatPreview(7, tile).predictedDamage === 3)).toBe(true);
-            expect(state.monsters.every(m => m.hp * m.defense > state.player.baseAttack + 6)).toBe(true);
         });
 
-    it('新版第十一层近魈首击致命，复活后能上行两格避开合击', () => {
+    it('新版主卷即使能靠半血走位存活，战败也不能原地续战', () => {
         const state = desperate(11);
         Object.assign(state.player, { hp: 3, baseDefense: 1 });
         state.checkpoint.hp = 3;
@@ -758,58 +752,116 @@ describe('原地复活', () => {
         move(state, 1, 4);
         rules.executeEndTurn();
         expect(state.phase).toBe('game_over');
-        expect(advice(state, 'revive').hopeless).toBe(false);
-        expect(rules.applyVideoReward('revive')).toBe(true);
-        state.phase = 'energy';
-        begin(state, [3, 1, 1]);
-        move(state, 1, 2);
-        rules.executeEndTurn();
-        expect(state.phase).toBe('rolling');
-        expect(state.player.hp).toBe(3);
+        expect(rules.calculateThreatPreview(2, { x: 1, y: 2 }).predictedDamage).toBe(0);
+        expect(rules.applyVideoReward('revive')).toBe(false);
+        expect(state.phase).toBe('game_over');
+        expect(state.player.hp).toBe(0);
+        expect(state.checkpoint.reviveUsed).toBe(false);
     });
+});
 
-    it('有斩妖或护体生路时不关闭复活', () => {
+describe('异闻原地复活', () => {
+    // 使用案内真实的墙、地印、妖物阵容和本层血量。位置按战败时的站位设置。
+    function fallen(caseId, floor, positions = []) {
+        const state = battle();
+        const map = getCaseBoard(caseId, floor);
+        const monsters = map.monsters.map((m, i) => ({ ...m, maxHp: m.hp, ...positions[i] }));
+        Object.assign(state, { phase: 'game_over', caseId, levelIndex: floor, walls: map.walls, sigils: map.sigils, monsters });
+        Object.assign(state.player, map.playerStart, { hp: 0 });
+        state.checkpoint.levelIndex = floor;
+        return state;
+    }
+
+    function surrounded(hero = 'swordMaster') {
+        // 第九案终层，右下暮钟印旁。左上是石壁，剩余四个相邻格各站一妖。
+        const state = fallen(9, 12, [{ x: 3, y: 4 }, { x: 2, y: 4 }, { x: 1, y: 5 }, { x: 3, y: 5 }]);
+        state.player.class = hero;
+        return state;
+    }
+
+    it.each(['swordMaster', 'maoshanDaoist', 'geomancer', 'xingtianWarrior'])(
+        '第九案终层四妖围住 %s，满骰无法脱险时不推荐观看', hero => {
+            const state = surrounded(hero);
+            const rules = state.turnSystem;
+            expect(state.canRevive).toBe(true);
+            expect(rules.findReachableTiles(7)).toHaveLength(0);
+            expect(rules.calculateThreatPreview(7)).toMatchObject({ totalAttack: 21, predictedDamage: 3 });
+            expect(state.monsters.every(m => m.hp * m.defense > state.player.baseAttack + 6)).toBe(true);
+            const before = JSON.stringify([state.player, state.monsters, state.checkpoint, state.turn]);
+            const result = advice(state, 'revive');
+            expect(result).toMatchObject({ hopeless: true, highlight: false });
+            expect(result.line2).toContain('倒下');
+            expect(result.detail).toContain('免费重试');
+            expect(JSON.stringify([state.player, state.monsters, state.checkpoint, state.turn])).toBe(before);
+        });
+
+    it('斩掉残血纸人或提高护体均能撑住，允许自愿复活', () => {
         const state = surrounded();
-        state.monsters[0].hp = 1;
+        state.monsters[2].hp = 1;
         expect(advice(state, 'revive').hopeless).toBe(false);
         expect(state.turnSystem.applyVideoReward('revive')).toBe(true);
         state.phase = 'energy';
         begin(state, [6, 6, 6]);
-        expect(state.turnSystem.attackMonster('m1')).toBe(true);
+        expect(state.turnSystem.attackMonster('m3')).toBe(true);
         state.turnSystem.executeEndTurn();
         expect(state.player.hp).toBe(1);
         const guarded = surrounded();
         guarded.player.baseDefense++;
         expect(advice(guarded, 'revive').hopeless).toBe(false);
+        expect(guarded.turnSystem.calculateThreatPreview(8).predictedDamage).toBe(2);
     });
 
-    it('承接下轮的马印才会增加复活轻功，旧轮余力不重复计算', () => {
+    it('暮钟印只承接下轮降伏，旧轮余力不重复计算', () => {
         const state = surrounded('geomancer');
-        const rules = state.turnSystem;
-        state.caseId = 13;
         state.levelSkillUsed = true;
-        state.turnBonus = { attack: 0, range: 0, speed: 2 };
+        // 主角落脚在右侧的暮钟印上，两名纸人各守一侧，四个出口仍被封住。
+        Object.assign(state.player, state.sigils[0]);
+        state.monsters[2].x = state.player.x - 1;
+        state.monsters[3].x = state.player.x + 1;
+        expect(state.turnSystem.findReachableTiles(7)).toHaveLength(0);
+        const seal = sigilEffect(state);
+        expect(seal.next.attack).toBe(2);
+        state.turnBonus = seal.next;
         expect(advice(state, 'revive').hopeless).toBe(true);
         state.turnBonus = null;
-        state.sigilAtEnd = { next: { attack: 0, range: 0, speed: 2 } };
+        state.sigilAtEnd = seal;
         expect(advice(state, 'revive').hopeless).toBe(false);
+        const rules = state.turnSystem;
         expect(rules.applyVideoReward('revive')).toBe(true);
         state.phase = 'energy';
         begin(state, [6, 6, 6]);
-        move(state, 4, 0);
+        expect(state.turn.subjugationRemaining).toBe(9);
+        for (let i = 0; i < 4; i++) expect(rules.attackMonster('m3')).toBe(true);
         rules.executeEndTurn();
-        expect(state.player.hp).toBeGreaterThan(0);
+        expect(state.player.hp).toBe(1);
     });
 
-    it('终层伤过神龙仍需护体 7，原地半血续战与满血免费重试清楚区分', () => {
-        const state = desperate(12);
-        Object.assign(state.player, { hp: 6, baseDefense: 1, baseRange: 3 });
-        begin(state, [6, 6, 1]);
-        move(state, 2, 5);
+    it('第十三案驿马印只为复活后的新一轮增加轻功', () => {
+        const state = fallen(13, 12);
+        Object.assign(state.player, state.sigils[0]);
+        state.turn.footworkRemaining = 0;
+        state.sigilAtEnd = sigilEffect(state);
+        expect(state.sigilAtEnd.next.speed).toBe(2);
         const rules = state.turnSystem;
-        expect(rules.attackMonster('m2')).toBe(true);
-        rules.executeEndTurn();
-        expect(state.phase).toBe('game_over');
+        expect(rules.applyVideoReward('revive')).toBe(true);
+        state.phase = 'energy';
+        begin(state, [6, 6, 6]);
+        expect(state.turn.footworkRemaining).toBe(9);
+        expect(rules.getReachableTiles().some(t => t.cost > 7)).toBe(true);
+        rules.startTurn();
+        expect(state.turnBonus).toBeNull();
+        expect(state.turn.footworkRemaining).toBe(state.player.baseSpeed);
+    });
+
+    function fourFoes() {
+        // 第二案第十一层，飞头、两只白狐与纸人合击 18。
+        return fallen(2, 11, [{ x: 1, y: 3 }, { x: 0, y: 3 }, { x: 1, y: 4 }, { x: 1, y: 5 }]);
+    }
+
+    it('四妖合击仍需护体 7，原地半血续战与满血免费重试清楚区分', () => {
+        const state = fourFoes();
+        state.monsters[3].hp--;
+        const rules = state.turnSystem;
         const result = advice(state, 'revive');
         expect(result.line1).toContain('原地恢复至3点道行');
         expect(result.line1).toContain('新回合');
@@ -824,9 +876,8 @@ describe('原地复活', () => {
     });
 
     it('可退强化回春时明确列出免费路线，下一轮只认新凝留的金骰', () => {
-        const state = desperate(12);
-        state.phase = 'game_over';
-        state.player.hp = 0;
+        const state = fourFoes();
+        state.player.baseDefense++;
         Object.assign(state.checkpoint, { hp: 1, upgraded: 'baseDefense' });
         Object.assign(state.energyDice[0], { value: 6, isSaved: true });
         const old = advice(state, 'revive');
@@ -839,27 +890,23 @@ describe('原地复活', () => {
     });
 
     it('只统计本层已斩和余血，显示向上取整的恢复量及免费重试', () => {
-        const state = battle();
-        state.phase = 'game_over';
-        state.player.hp = 0;
+        const state = fallen(1, 5);
         state.player.maxHp = 7;
         state.stats.monstersSlain = 19;
-        state.monsters.push({ ...enemy('flyingHead'), hp: 0 });
+        state.monsters[1].hp = 0;
         const result = advice(state, 'revive');
         expect(result.line1).toContain('原地恢复至4点道行');
-        expect(result.line2).toBe('本层已斩1只，山魈余5点血');
+        expect(result.line2).toBe('本层已斩1只，余2只共5点血');
         expect(result.detail).toContain('免费重试');
         expect(result.highlight).toBe(true);
-        state.monsters.push(enemy('dragon'));
-        expect(advice(state, 'revive').line2).toContain('余2只共10点血');
+        state.monsters[2].hp = 0;
+        expect(advice(state, 'revive').line2).toContain('灯魅余3点血');
         state.checkpoint.reviveUsed = true;
         expect(advice(state, 'revive').highlight).toBe(false);
     });
 
     it('入层残血且无其他回春机会时可突出复活，仅伤过敌人不突出', () => {
-        const state = battle();
-        state.phase = 'game_over';
-        state.player.hp = 0;
+        const state = fallen(1, 5);
         expect(advice(state, 'revive').highlight).toBe(false);
         state.checkpoint.hp = 1;
         expect(advice(state, 'revive').highlight).toBe(true);

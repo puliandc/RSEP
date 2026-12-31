@@ -71,7 +71,7 @@ function manualOpening(state) {
         && !state.swordMasterArmed && state.threatPreview.predictedDamage > 0 && originalBoard(state);
 }
 
-// 直接拔剑后点格会立刻扣轻功。只保留枯骨林原阵中当前配法能兑现的免伤走法。
+// 配齐骰子后点格会立刻扣轻功。只保留枯骨林原阵中当前配法能兑现的免伤走法。
 export function openingActionHint(state) {
     const { turn, turnSystem: rules } = state;
     if (state.phase !== 'adventurer' || state.levelIndex !== 2 || turn.footworkRemaining < northCost
@@ -97,7 +97,7 @@ export function openingHint(state) {
     const free = player.class === 'geomancer' || (player.class === 'xingtianWarrior' && player.hp === 1);
     const reroll = free && rules.classSystem.isSkillAvailable();
     if (loss >= player.hp) return ['原地收剑会倒下', reroll ? '可免费重投，点数随机' : '上移后仍会倒下'];
-    if (distance) return [`点正上方第${steps}格预演`, `合击${threatPreview.totalAttack}→${power}，${risk(loss)}`];
+    if (distance) return [`点正上方第${steps}格移动`, `合击${threatPreview.totalAttack}→${power}，${risk(loss)}`];
 
     // 枯骨林只走一格仍有两路合击。射程强化后，这一步已经能瞄准正上方的飞头。
     if (turn.range >= 3 && turn.subjugationTotal >= state.monsters[0].defense) {

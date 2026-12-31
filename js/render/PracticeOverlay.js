@@ -20,6 +20,7 @@ function hintRect(layout, target) {
         return tileRect(x, y);
     }
     if (action === 'drag' || action === 'recall') return layout.dice[key];
+    if (action === 'return') return layout.returnBtn;
     if (action === 'skill') return layout.skillButton;
     if (action === 'trial') return layout.autoAssignBtn;
     if (action === 'tray') return layout.diceArea;
@@ -73,11 +74,8 @@ export function drawGuideFocus({ ctx, state }, next) {
     const nudge = now < state.practice?.nudgeUntil;
     const pad = Math.round(3 + 2 * Math.sin(now / 190)) + (nudge ? 3 : 0);
     ctx.beginPath();
-    if (next.target === 'preview') {
-        // 两格同时亮起。已有预演路线时只提示另一格，保留所选格的「拟」字与路线。
-        const { plannedLanding, allocationMoves } = state.turnSystem;
-        for (const { x, y } of allocationMoves) {
-            if (x === plannedLanding?.x && y === plannedLanding.y) continue;
+    if (next.target === 'choice') {
+        for (const { x, y } of state.turnSystem.allocationMoves) {
             frameCorners(ctx, tileRect(x, y), pad - 8);
         }
     } else {
@@ -181,7 +179,7 @@ function practiceResult(state) {
     const { action, reason } = practiceHint(state);
     return {
         title: TEXT.PRACTICE.VICTORY, stamp: '破', lesson: action, tip: reason,
-        first: '主卷配齐就能拔剑，有预伤也能走。',
+        first: '配齐直接走，出剑前可返回起点改骰。',
         second: checkpoint ? `原存档保留在第 ${checkpoint.levelIndex} 层` : '点青格比预伤，清场后点阶梯按钮。',
         leave: checkpoint ? '回到封面' : '择派入画', retry: TEXT.PRACTICE.AGAIN
     };

@@ -31,15 +31,19 @@ function dialogText(state) {
             if (state.revisit) return ['暂别取证', '这次走法不会保留，随时可重访。', '不影响本案进度和结案战绩。', '继续取证', '回旁证'];
             if (state.riddle) return ['暂别残局', '未完成的走法不会保留。', '题目和骰面固定，可以随时从头再试。', '继续破局',
                 state.archive?.study?.tale ? '回故人篇' : state.archive?.study ? '回对照局' : state.archive?.picks ? '回七局' : '回残局册'];
+            if (!state.caseId) return ['暂别画境', '保留当前战局，下次从这里继续。',
+                state.debug ? '调试局只在本页保留，刷新后清空。'
+                    : state.checkpointSaved ? '已出剑的结果不能撤回。' : '本机未能保存，关闭游戏可能丢失进度。',
+                '继续战斗', '返回封面'];
             return ['暂别画境', `下次从第 ${floor} 层开头重新挑战。`,
                 state.checkpoint?.rewardTurn ? '将放弃已领回合，已用广告次数不返还。'
                     : state.debug ? '调试局仅在本页保留，不写入本机。'
                     : state.checkpointSaved ? '保留入层时的道行和强化，本层战斗将重置。' : '本机未能保存，关闭游戏可能丢失进度。',
                 '继续战斗', state.caseId ? '回案册' : '返回封面'];
-        case 'retryBarrier':
-            return ['免费重试本层', `重新进入第${floor}层，道行回到${state.checkpoint.hp}点。`,
-                state.checkpoint.rewardTurn ? '将放弃已领回合，已用广告次数不返还。' : '保留入层强化，本层战斗从头开始。',
-                '继续战斗', '重试本层'];
+        case 'restart':
+            return ['原地重开本关', '完整观看一次广告，从本关起点重开。',
+                `道行恢复至 ${state.checkpoint.hp}/${state.player.maxHp}，保留配点，重新投骰。`,
+                '取消', state.debug ? '模拟看完' : '观看广告'];
         case 'restartRiddle':
             return ['从头破局', `已经走到第 ${state.stats.turnsTaken} 回合。`,
                 '重新开始会清空本题走法，骰面保持不变。', '继续破局', '从头再来'];
@@ -51,13 +55,13 @@ function dialogText(state) {
                 `入层道行 ${hp} → ${state.player.maxHp}。本层重新开始，不能撤销。`, '保留强化', '回春重试'];
         }
         case 'missLamp':
-            return ['还差一步守灯', '这是末回合，没站上灯就收剑会判负。', '轻功还够。点灯格走过去，再核对预伤。', '继续行动', '仍然收剑'];
+            return ['还差一步守灯', '这是末回合，没站上灯就收剑会判负。', '轻功还够。点灯格走过去，再核对预伤。', '继续行动', '仍然结束'];
         case 'lethal': {
             const { totalAttack, defense, predictedDamage } = state.threatPreview;
-            return ['原地收剑会倒下', `合击 ${totalAttack} ÷ 护体 ${defense}，将损 ${predictedDamage} 点道行。`,
+            return ['现在结束回合会倒下', `合击 ${totalAttack} ÷ 护体 ${defense}，将损 ${predictedDamage} 点道行。`,
                 state.selectedTile ? '尚未走到金框位置，预演不会自动移动。'
                     : `当前只剩 ${state.player.hp} 点道行。可返回查看战局。`,
-                '继续行动', '仍然收剑'];
+                '继续行动', '仍然结束'];
         }
         case 'blood':
             return ['燃血重投', `道行 ${state.player.hp} → ${state.player.hp - 1}，重新掷出全部三颗骰子。`,
@@ -75,12 +79,19 @@ function dialogText(state) {
             return [title, line1, line2, '取消', '观看广告', detail];
         }
         default:
+            if (state.ui.dialog.clearFailed) return ['清除进度失败', '本机暂时无法清除本局。', '请稍后再点「回到游戏开始」。', '知道了'];
             if (state.ui.dialog.storage) {
+                if (state.storageProtected && !state.caseId) return ['主卷存档受保护',
+                    '无法核对本机进度，已停止写入。', '可回到游戏开始，在封面重读存档。', '知道了'];
+                if (state.checkpoint?.battle?.kind === 'paid') return ['重开资格待保存',
+                    '已看完广告，请勿退出。', '再点重开可重试保存，无需再看广告。', '知道了'];
                 const book = state.caseId ? '案册' : '主卷';
                 const home = state.caseId ? '案册' : '封面';
                 return ['暂缓观看', state.storageProtected ? book + '存档已变更，未消耗机会。' : '暂时无法核对存档，未消耗机会。',
                     state.storageProtected ? '可继续本局，或回' + home + '重读本机进度。' : '本次未播放，稍后可重新尝试。', '知道了'];
             }
+            if (state.phase === 'game_over' && !state.caseId) return ['广告暂不可用',
+                '本次没有重开。', '可稍后重试，或免费回到游戏开始。', '知道了'];
             return ['广告暂不可用', '本次未消耗机会。', '可继续游玩，稍后再试。', '知道了'];
     }
 }
@@ -182,10 +193,10 @@ export function drawTitleScreen(renderer, titleLayout) {
 }
 
 const rules = [
-    ['先配三骰', '点骰子再点属性槽，也能拖动互换。', '一键配骰有备选时，再点可切换。', '拔剑前都能改，点已分配的骰子撤回。'],
-    ['再走位', '点青格预演。长按妖物看它能打的红框。', '拔剑后点青格移动。直走耗 2，斜走耗 3。', '金箭头指向妖物虚影，虚线上标攻击力。'],
-    ['出剑破防', '盾牌数字是防御，每剑消耗等量降伏。', '射程内无遮挡才能出剑，一剑减一格血。', '移动时可先点妖，落脚时出一剑。'],
-    ['收剑迎击', '妖物先移动再合击。合击÷护体，舍去小数。', '合击 8、护体 5，损 1 点道行。护体 9 则免伤。', '清场可点前往阶梯。点关名重看提示。']
+    ['先配三骰', '点骰子再点属性槽，也能拖动互换。', '一键配骰有备选时，再点可切换。', '出剑前返回起点，可以重新配骰。'],
+    ['再走位', '未配齐可预演，配齐后点青格移动。', '长按妖物查详情。直走耗 2，斜走耗 3。', '金箭头指向妖物虚影，虚线上标攻击力。'],
+    ['出剑破防', '盾牌数字是防御，每剑消耗等量降伏。', '射程内无遮挡才能出剑，一剑减一格血。', '出剑后返回，只退到最近出剑的位置。'],
+    ['结束回合', '妖物先移动再合击。合击÷护体，舍去小数。', '合击 8、护体 5，损 1 点道行。护体 9 则免伤。', '清场可点前往阶梯。点关名重看提示。']
 ];
 
 function diceRules({ practice, riddle, school, ui }, body) {

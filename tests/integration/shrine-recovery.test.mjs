@@ -8,6 +8,8 @@ import { AnimationManager } from '../../js/AnimationManager.js';
 import { InputManager } from '../../js/InputManager.js';
 import { reviveButton } from '../../js/Interaction.js';
 import { captureFloor, loadFloor, saveFloor } from '../../js/FloorCheckpoint.js';
+import { loadBook, saveBook } from '../../js/CaseBook.js';
+import { getCaseBoard } from '../../js/levels/CaseBoards.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 import { setEnergyDice } from '../utils/test-helpers.mjs';
 
@@ -24,7 +26,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function setup() {
+function setup(caseId = null) {
     const game = Object.create(Main.prototype);
     const state = new GameState();
     game.gameState = state;
@@ -36,6 +38,12 @@ function setup() {
     state.levelIndex = 4;
     state.phase = 'between_levels';
     state.checkpoint = captureFloor(state, 4);
+    if (caseId) {
+        state.caseId = caseId;
+        state.archive = { mode: 'cases', page: 1 };
+        state.book = loadBook(6, state);
+        state.book.cases[caseId] ??= { read: 1 };
+    }
     return { game, state };
 }
 
@@ -73,8 +81,14 @@ it('五毒窟以 1 道行入层，即使三骰全六，原地和所有可达落�
     expect(Math.min(...attacks)).toBe(8);
 });
 
-function shrineChoice(choice, hp = 1) {
-    const { game, state } = setup();
+const caseFive = getCaseBoard(1, 5);
+function caseFloor() {
+    expect(loadFloor(6)).toBeNull();
+    return loadBook(6).cases[1].floor;
+}
+
+function shrineChoice(choice, hp = 1, caseId = 1) {
+    const { game, state } = setup(caseId);
     game.eventBus = new EventBus();
     state.player.hp = hp;
     game.selectShrineOption(choice);
@@ -87,19 +101,25 @@ function lose(state) {
     state.player.hp = 0;
 }
 
-function firstDefeat() {
-    const { game, state } = shrineChoice('upg_speed');
-    state.phase = 'energy';
-    setEnergyDice(state, [6, 6, 6]);
-    game.turnSystem.autoAssignDice();
-    game.turnSystem.beginAdventurerPhase();
-    game.turnSystem.executeEndTurn();
-    expect(state.phase).toBe('game_over');
+function prepareDialogs(game, state) {
     state.animationManager = new AnimationManager(game.eventBus);
     state.toastManager = { clear: vi.fn() };
     game.spriteAnimationManager = { spriteCache: new Map(), clearAllAnimations: vi.fn() };
     game.audioManager = { play: vi.fn(), unlock: vi.fn(), setHidden: vi.fn() };
     game.inputManager = new InputManager({}, game);
+}
+
+function firstDefeat() {
+    const { game, state } = shrineChoice('upg_speed');
+    expect(state.levelName).toBe(caseFive.name);
+    expect(state.sigils).toEqual(caseFive.sigils);
+    state.phase = 'energy';
+    setEnergyDice(state, [1, 1, 1]);
+    game.turnSystem.autoAssignDice();
+    game.turnSystem.beginAdventurerPhase();
+    game.turnSystem.executeEndTurn();
+    expect(state.phase).toBe('game_over');
+    prepareDialogs(game, state);
     game.playArea = { left: 0, top: 97, width: 390, height: 713 };
     game.updateViewport();
     function tap(rect) {
@@ -113,7 +133,7 @@ function firstDefeat() {
     return { game, state, tap };
 }
 
-describe('战败改选古祠回春', () => {
+describe('第一案战败改选古祠回春', () => {
     it('首次战败可取消或确认免费回春，再次战败时复活按钮上移，原位置不响应', () => {
         const { game, state, tap } = firstDefeat();
         const { endGame, dialog } = state.ui.layout;
@@ -123,11 +143,11 @@ describe('战败改选古祠回春', () => {
         expect(state.ui.dialog?.kind).toBe('recover');
         tap(dialog.cancel);
         expect(state.ui.dialog).toBeNull();
-        expect(loadFloor(6)).toMatchObject({ hp: 1, upgraded: 'baseSpeed' });
+        expect(caseFloor()).toMatchObject({ hp: 1, upgraded: 'baseSpeed' });
         tap(endGame.recoverBtn);
         tap(dialog.confirm);
         expect(state.phase).toBe('rolling');
-        expect(loadFloor(6)).toMatchObject({ hp: 6, baseSpeed: 1, reviveUsed: false });
+        expect(caseFloor()).toMatchObject({ hp: 6, baseSpeed: 1, reviveUsed: false });
         lose(state);
         expect(reviveButton(state).y).toBeLessThan(lower.y);
         tap(lower);
@@ -157,7 +177,7 @@ describe('战败改选古祠回春', () => {
         expect(state.phase).toBe('rolling');
         expect(state.player).toMatchObject({ hp: state.reviveHp, baseSpeed: 2 });
         expect(state.monsters).toBe(enemies);
-        expect(loadFloor(6)).toMatchObject({ hp: 1, baseSpeed: 2, upgraded: 'baseSpeed', reviveUsed: true });
+        expect(caseFloor()).toMatchObject({ hp: 1, baseSpeed: 2, upgraded: 'baseSpeed', reviveUsed: true });
     });
 
     it.each([
@@ -165,19 +185,19 @@ describe('战败改选古祠回春', () => {
         ['upg_defense', 'baseDefense'], ['upg_range', 'baseRange']
     ])('%s 仅撤回刚选的那一点，之前强化保留，满血重开本层', (choice, attribute) => {
         const { game, state } = shrineChoice(choice);
-        const saved = loadFloor(6);
+        const saved = caseFloor();
         expect(saved).toMatchObject({ levelIndex: 5, hp: 1, upgraded: attribute, [attribute]: beforeShrine[attribute] + 1 });
         expect(state.canRecoverAtShrine).toBe(false);
         game.recoverAtShrine();
-        expect(loadFloor(6)).toEqual(saved);
+        expect(caseFloor()).toEqual(saved);
         lose(state);
         expect(state.canRecoverAtShrine).toBe(true);
         game.recoverAtShrine();
         expect(state.phase).toBe('rolling');
         expect(state.levelIndex).toBe(5);
-        expect(state.player).toMatchObject({ ...beforeShrine, hp: 6, ...LevelData[4].playerStart });
+        expect(state.player).toMatchObject({ ...beforeShrine, hp: 6, ...caseFive.playerStart });
         expect(state.checkpoint.upgraded).toBeFalsy();
-        expect(loadFloor(6)).toEqual(state.checkpoint);
+        expect(caseFloor()).toEqual(state.checkpoint);
         expect(game.rewardedVideo.show).not.toHaveBeenCalled();
     });
 
@@ -185,10 +205,10 @@ describe('战败改选古祠回春', () => {
         const { state } = shrineChoice('upg_speed');
         const stats = { ...state.checkpoint.stats };
         state.checkpoint.rerollUsed = state.checkpoint.reviveUsed = true;
-        saveFloor(state.checkpoint);
+        expect(saveBook(state)).toBe(true);
 
-        const cold = setup();
-        cold.game.enterFloor(loadFloor(6));
+        const cold = setup(1);
+        cold.game.enterFloor(caseFloor());
         lose(cold.state);
         cold.game.restartCurrentClass();
         expect(cold.state.player).toMatchObject({ hp: 1, baseSpeed: 2 });
@@ -199,14 +219,14 @@ describe('战败改选古祠回春', () => {
         lose(cold.state);
         expect(cold.state.canRecoverAtShrine).toBe(true);
         cold.game.recoverAtShrine();
-        expect(cold.state.monsters[0].hp).toBe(LevelData[4].monsters[0].hp);
+        expect(cold.state.monsters[0].hp).toBe(caseFive.monsters[0].hp);
         expect(cold.state.levelSkillUsed).toBe(false);
         expect(cold.state.stats).toEqual({ ...stats, turnsTaken: stats.turnsTaken + 1, diceRolled: stats.diceRolled + 3 });
-        const saved = loadFloor(6);
+        const saved = caseFloor();
         expect(saved).toMatchObject({ stats, hp: 6, baseSpeed: 1, rerollUsed: true, reviveUsed: true });
         expect(saved.upgraded).toBeFalsy();
 
-        const next = setup();
+        const next = setup(1);
         next.game.enterFloor(saved);
         next.state.phase = 'energy';
         expect(next.state.canReroll).toBe(false);
@@ -215,17 +235,61 @@ describe('战败改选古祠回春', () => {
         expect(next.state.canRecoverAtShrine).toBe(false);
         next.game.recoverAtShrine();
         expect(next.state.phase).toBe('game_over');
-        expect(loadFloor(6)).toEqual(saved);
+        expect(caseFloor()).toEqual(saved);
     });
 
     it.each([['heal', 1], ['upg_attack', 6]])('入层已满血时不能再次改选回春（%s）', (choice, hp) => {
         const { game, state } = shrineChoice(choice, hp);
-        const saved = loadFloor(6);
+        const saved = caseFloor();
         lose(state);
         expect(state.canRecoverAtShrine).toBe(false);
         game.recoverAtShrine();
         expect(state.phase).toBe('game_over');
-        expect(loadFloor(6)).toEqual(saved);
+        expect(caseFloor()).toEqual(saved);
+    });
+
+});
+
+describe('主卷古祠强化在战败后锁定', () => {
+    it.each([
+        ['upg_speed', 'baseSpeed'], ['upg_attack', 'baseAttack'],
+        ['upg_defense', 'baseDefense'], ['upg_range', 'baseRange']
+    ])('%s 不能改选、原地复活或免费重开，完整观看后按入关道行与强化重建战场', async (choice, stat) => {
+        const { game, state } = shrineChoice(choice, 1, null);
+        // 从死亡已落盘的存档边界开始，验证继续游戏时的限制也适用于旧古祠强化标记。
+        const entry = loadFloor(6);
+        expect(entry).toMatchObject({ levelIndex: 5, hp: 1, upgraded: stat, [stat]: beforeShrine[stat] + 1 });
+        const dead = { ...entry, battle: { kind: 'dead' } };
+        expect(saveFloor(dead, state)).toBe(true);
+        game.enterFloor(loadFloor(6, state));
+        expect(state.phase).toBe('game_over');
+        expect(state.player.hp).toBe(0);
+        expect(state.canRecoverAtShrine).toBe(false);
+        expect(state.canRevive).toBe(false);
+        expect(game.recoverAtShrine()).toBe(false);
+        expect(game.turnSystem.applyVideoReward('revive')).toBe(false);
+        prepareDialogs(game, state);
+        game.restartCurrentClass();
+        expect(state.ui.dialog?.kind).toBe('restart');
+        expect(game.rewardedVideo.show).not.toHaveBeenCalled();
+        expect(state.phase).toBe('game_over');
+        expect(loadFloor(6)).toEqual(dead);
+        game.rewardedVideo.show.mockResolvedValueOnce('cancelled').mockResolvedValueOnce('completed');
+        await game.watchRewardVideo(state.ui.dialog);
+        expect(state.phase).toBe('game_over');
+        expect(state.player.hp).toBe(0);
+        expect(loadFloor(6)).toEqual(dead);
+        const defeated = state.monsters;
+        game.restartCurrentClass();
+        await game.watchRewardVideo(state.ui.dialog);
+        expect(game.rewardedVideo.show).toHaveBeenCalledTimes(2);
+        expect(state.phase).toBe('rolling');
+        expect(state.player).toMatchObject({ ...beforeShrine, ...LevelData[4].playerStart, [stat]: entry[stat] });
+        expect(state.monsters).not.toBe(defeated);
+        expect(state.monsters).toMatchObject(LevelData[4].monsters);
+        expect(state.energyDice).toHaveLength(3);
+        expect(loadFloor(6)).toMatchObject({ hp: 1, [stat]: entry[stat], battle: { kind: 'energy' } });
+        expect(loadBook(6).cases).toEqual({});
     });
 
     it.each([[undefined], ['baseAttack'], ['hp'], ['constructor'], [['baseDefense']]])(
