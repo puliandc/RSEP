@@ -54,12 +54,10 @@ function teachDice(state) {
         return { ...next, practiceSlot };
     }
     if (index !== -1) {
-        if (round === 2) {
-            return hint('auto', '点「试配一次」，看攻守', '合击 8，试配护体 6 只损 1 点');
-        }
         const selected = energyDice.find(die => die.id === (ui.draggingDiceId || ui.selectedDiceId));
-        if (selected) return hint(null, `把 ${selected.value} 点骰放入属性槽`, '算上基础 1，凑够降伏 4、护体 5');
-        return hint('tray', '自己配骰，斩残血蝎子', '降伏要 4，护体要高过斩后的 4');
+        const goal = round === 2 ? '自己配骰，凑够降伏 4' : '自己配骰，斩蝎后免伤';
+        const reason = round === 2 ? '合击 8，护体至少 5 才只损 1 点' : '斩后合击降到 4，护体要高过 4';
+        return selected ? hint(null, `把 ${selected.value} 点骰放入属性槽`, reason) : hint('tray', goal, reason);
     }
     if (turn.subjugationTotal < 4) {
         const die = energyDice.find(d => d.value === 3);
@@ -138,7 +136,6 @@ export function practiceAllows(state, token) {
     if (state.phase !== 'energy') return false;
     if (state.stats.turnsTaken > 1) {
         // 配错时仍可换骰。未配齐可以预演，配齐后只有达标配法才能直接移动。
-        if (token === 'auto') return !next.target?.startsWith('tile:');
         return /^(drag:|slot:|recall:)/.test(token) || (state.energyDice.some(d => !d.assignedTo)
             && token === 'tile:0,' + (5 - state.stats.turnsTaken));
     }

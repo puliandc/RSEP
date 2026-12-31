@@ -45,18 +45,17 @@ it('首轮保留两格直接移动，后两轮只标出教学允许的落点', (
         rules.update();
         const step = { x: 0, y: 5 - round };
         const allowed = ['0,' + step.y];
+        if (round === 3) {
+            rules.assignDieToSlot(state.energyDice[0].id, 'footwork');
+            expect(shown(state)).toEqual(allowed);
+        }
+        ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) =>
+            expect(rules.assignDieToSlot(state.energyDice[i].id, slot)).toBe(true));
         if (round === 1) {
-            ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) =>
-                rules.assignDieToSlot(state.energyDice[i].id, slot));
             expect(practiceHint(state).target).toBe('choice');
             rules.setLandingPreview({ x: 1, y: 5 });
             expect(practiceAllows(state, 'end')).toBe(false);
         } else {
-            if (round === 3) {
-                rules.assignDieToSlot(state.energyDice[0].id, 'footwork');
-                expect(shown(state)).toEqual(allowed);
-            }
-            rules.autoAssignDice();
             expect(rules.allocationMoves.length).toBeGreaterThan(1);
         }
         expect(shown(state)).toEqual(round === 1 ? ['0,4', '1,5'] : allowed);

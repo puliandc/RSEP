@@ -230,12 +230,12 @@ function freeLanding(rules, showLoss, count) {
     const plan = rules.diceComparison || diceAdvice(rules);
     if (!plan.primaryIntent) return null;
     const strike = plan.primaryStrike;
-    if (strike?.trade) return { line: '原地收剑免伤，妖物也不会动', tip: '可试配进攻，攻后损1道行' };
+    if (strike?.trade) return { line: '原地收剑免伤，妖物也不会动', tip: '若改为进攻，攻后损1道行' };
     if (strike?.retreat && !strike.afterLoss) {
-        return { line: '现骰可免伤出剑', tip: `试配进攻，出剑后留${strike.retreat.cost}轻功撤步` };
+        return { line: '现骰可免伤出剑', tip: `出剑后留${strike.retreat.cost}轻功撤步` };
     }
     if (strike?.tier === 2 && !strike.afterLoss && plan.primaryLoss > 0) {
-        return { line: '现骰可斩妖免伤', tip: '试配后点金框，记得出剑' };
+        return { line: '现骰可斩妖免伤', tip: '先斩妖再收剑，合击会减弱' };
     }
     if (plan.primaryLoss && !showLoss) return null;
     const { player } = rules.state;
@@ -262,31 +262,24 @@ function freeLanding(rules, showLoss, count) {
     };
 }
 
-// 原目标的破防概率仍可比较。只有试配确实能在攻后免伤时，才把另一条走法列在旁边。
+// 原目标的破防概率仍可比较。只有现有骰面确实能在攻后免伤时，才把另一条走法列在旁边。
 function freeStrike(rules) {
     const current = rules.diceComparison;
     const shown = rules.shownStrike;
     const plan = current || (shown ? null : diceAdvice(rules));
     const safe = shot => shot?.afterLoss === 0 && !shot.trade && !shot.stop;
-    const selected = plan?.showingAlternate ? plan.strike : plan?.primaryStrike;
-    let strike = shown || selected;
-    let action = current || shown ? '现骰' : '试配';
-    if (!safe(strike)) {
-        strike = plan?.showingAlternate ? plan.primaryStrike : plan?.strike;
-        if (!safe(strike)) return '';
-        action = !current ? '配两次' : current.showingAlternate ? '换回' : '换配';
-    }
-    // 手改过金框，原配仍有效，但必须明确指出应重新选哪一格。
-    const reselect = current && !shown && strike === selected;
+    const selected = shown || (plan?.showingAlternate ? plan.strike : plan?.primaryStrike);
+    const other = plan?.showingAlternate ? plan.primaryStrike : plan?.strike;
+    const strike = safe(selected) ? selected : other;
+    if (!safe(strike)) return '';
+    // 配骰与选格由玩家完成，直接说明可行的走法，不依赖预选落点。
     const at = `${strike.tile.y + 1}行${strike.tile.x + 1}列`;
     const prefix = rules.state.energyDice.some(die => die.assignedTo === 'range') ? '留符骰，' : '';
     const target = monsterName(strike.monster);
     const hit = `攻${target}${strike.hits}剑`;
-    if (strike.beforeMove) return prefix + (reselect ? hit + '退' + at : action + '先' + hit + '再退') + '免伤';
-    if (strike.retreat && !strike.tile.cost) return prefix + (reselect ? '原地' : action + '先') + hit + '再退免伤';
-    if (strike.retreat) return prefix + (reselect ? at + hit + '退' : action + '走' + hit + '再退') + '免伤';
-    const move = !strike.tile.cost ? '原地' : !current && strike === plan?.strike ? '走' : '走金框';
-    const landing = reselect ? (strike.tile.cost ? '点' + at : '原地') : action + move;
+    if (strike.beforeMove || (strike.retreat && !strike.tile.cost)) return prefix + '先' + hit + '再退免伤';
+    const landing = strike.tile.cost ? '到' + at : '原地';
+    if (strike.retreat) return prefix + landing + hit + '再退免伤';
     const attack = strike.tier === 2 ? `${strike.hits}剑斩${target}` : hit;
     return prefix + landing + attack + '免伤';
 }
@@ -341,7 +334,7 @@ function rerollAdvice(state) {
     else if (escape) tip = escape.tip;
     else if (free) tip = free.tip;
     else if (skill) tip = `可先用${skill}免费重投`;
-    else if (danger && guard.onSeal) tip = '先试配护体，留意地印加成';
+    else if (danger && guard.onSeal) tip = '先配护体，留意地印加成';
     else if (rescue) tip = '重投' + rollChance(guard.need, count);
     else if (danger) tip = '先试走位或斩妖减轻合击';
     else if (required <= 0) tip = '无需重投，高点可留给护体';

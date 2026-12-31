@@ -114,7 +114,7 @@ it('可以自己走，误配后不指向不存在的目标，末轮挡住反击�
     const ctx = new Proxy({ fillText: t => lines.push(t) }, { get: (o, k) => o[k] ?? (() => {}) });
     const rect = { x: 32, y: 798, w: 156, h: 86 };
     drawThreatBar({ ctx, state }, { ...rect, w: 686 });
-    drawActionStrip({ ctx, state }, { skillButton: rect, autoAssignBtn: { ...rect, x: 562 } });
+    drawActionStrip({ ctx, state }, { skillButton: rect, retryButton: { ...rect, x: 562 } });
     expect(lines.join(' ')).toContain('收剑即败');
     expect(lines.join(' ')).not.toMatch(/等下一回合|可以收剑/);
     expect(rules.executeEndTurn()).toBe(true);

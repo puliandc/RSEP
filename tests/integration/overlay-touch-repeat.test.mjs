@@ -97,6 +97,8 @@ describe('关闭遮罩后的第二次触点', () => {
 
     it('取消广告重投的左下角下方是免费秘术，连点不消耗，主动改点秘术中心仍有效', () => {
         const { game, state, tap, layout } = battle('geomancer');
+        state.debug = false;
+        state.checkpointSaved = true;
         state.rewardVideoAvailable = true;
         state.checkpoint = { levelIndex: 1, hp: 6 };
         game.watchRewardVideo = vi.fn();

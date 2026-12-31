@@ -1,5 +1,5 @@
 import { GameConfig } from '../GameConfig.js';
-import { autoAssignVisible, inspectionTarget } from '../Interaction.js';
+import { inspectionTarget } from '../Interaction.js';
 import { ClassData } from '../ClassSystem.js';
 import { otherSchool } from '../SchoolBook.js';
 import { schoolTakeaway } from './SchoolGuide.js';
@@ -22,10 +22,10 @@ function hintRect(layout, target) {
     if (action === 'drag' || action === 'recall') return layout.dice[key];
     if (action === 'return') return layout.returnBtn;
     if (action === 'skill') return layout.skillButton;
-    if (action === 'trial') return layout.autoAssignBtn;
+    if (action === 'trial') return layout.retryButton;
     if (action === 'tray') return layout.diceArea;
     if (action === 'slot') return layout.slots[key];
-    return action === 'auto' ? layout.autoAssignBtn : layout.primaryButton;
+    return layout.primaryButton;
 }
 
 function frameCorners(ctx, rect, pad) {
@@ -45,9 +45,9 @@ export function drawPracticeFocus(renderer, next) {
     const { ctx, state } = renderer;
     if (!next || inspectionTarget(state)) return;
     if (next.inline) return drawGuideFocus(renderer, next);
-    // 只在棋盘与骰盘之间叠放一张教学浮窗。后两轮留出右侧试配按钮。
-    const { skillButton: slot, autoAssignBtn: auto } = state.ui.layout;
-    const width = (autoAssignVisible(state) ? auto.x - 12 : auto.x + auto.w) - slot.x;
+    // 三轮教学共用棋盘与骰盘之间的整行。
+    const { skillButton: slot } = state.ui.layout;
+    const width = GameConfig.DESIGN_WIDTH - 2 * slot.x;
     const center = Math.round(slot.x + width / 2);
     ctx.save();
     drawPixelPlaque(ctx, slot.x, slot.y, width, slot.h, {

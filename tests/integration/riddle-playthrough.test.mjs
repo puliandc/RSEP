@@ -120,7 +120,7 @@ describe('灯下残局 · 正式回合与结算', () => {
         game.journeys.playRiddle(385);
         state.phase = 'energy';
         state.stats.turnsTaken = 2;
-        const restart = state.ui.layout.autoAssignBtn;
+        const restart = state.ui.layout.retryButton;
         function tap() {
             game.onPointerDown(restart.x + 12, restart.y + 12);
         }

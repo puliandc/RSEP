@@ -6,6 +6,7 @@ import { EventBus } from '../../js/core/EventBus.js';
 import { AnimationManager } from '../../js/AnimationManager.js';
 import { SpriteAnimationManager } from '../../js/SpriteAnimationManager.js';
 import { TurnSystem } from '../../js/TurnSystem.js';
+import { Renderer } from '../../js/render/Renderer.js';
 import { drawActionStrip, drawTurnSummary } from '../../js/render/Tactics.js';
 import { drawDialog } from '../../js/render/ScreenOverlays.js';
 import { evidenceTip } from '../../js/render/CaseSigils.js';
@@ -36,7 +37,38 @@ function example(params, debug = true, isWeChatGame = false) {
     return { game, state, storage };
 }
 
+function hudLabels(state) {
+    const labels = [];
+    const ctx = new Proxy({
+        fillText: value => labels.push(value),
+        createLinearGradient: () => ({ addColorStop() {} })
+    }, { get: (obj, key) => obj[key] ?? (() => {}) });
+    const view = Object.assign(Object.create(Renderer.prototype), { state, ctx, uiComponents: {} });
+    view.drawUI();
+    return labels;
+}
+
 afterEach(() => vi.unstubAllGlobals());
+
+it('配骰界面仅在正式局满足条件时显示广告重投，调试局不显示模拟重投', () => {
+    const { state } = example('retreat=1');
+    Object.assign(state, { rewardVideoAvailable: true, checkpointSaved: true });
+    const debug = hudLabels(state);
+    expect(debug).toContain('御剑术');
+    expect(debug).not.toContain('一键配骰');
+    expect(debug).not.toContain('模拟重投');
+    expect(debug).not.toContain('广告重投');
+    state.debug = false;
+    const normal = hudLabels(state);
+    expect(normal).toContain('广告重投');
+    expect(normal).not.toContain('一键配骰');
+    state.checkpoint.rerollUsed = true;
+    expect(hudLabels(state)).not.toContain('广告重投');
+});
+
+it.each(['trial=swordMaster', 'riddle=1'])('%s 保留重来键', params => {
+    expect(hudLabels(example(params).state)).toContain('重来');
+});
 
 it('本机显式调试才可运行，普通局和微信不受入口参数影响', () => {
     const flags = new URLSearchParams('debug=1');
@@ -163,7 +195,7 @@ it('缺轻功、斩不尽、遮挡、检视、重访或其他妖物存活时不�
     }
 });
 
-it('山魈岭在换攻势前说清代价，撤一步不谎报免伤，下一手全1仍可脱身', () => {
+it('山魈岭保留攻守预伤，不显示切换按钮，下一手全1仍可脱身', () => {
     const { game, state, storage } = example('retreat=1');
     game.eventBus.on('FX_ADD', fx => {
         if (fx.type === 'player_move_step' || fx.type === 'monster_move_step') fx.onComplete();
@@ -179,9 +211,11 @@ it('山魈岭在换攻势前说清代价，撤一步不谎报免伤，下一手�
     const rules = state.turnSystem;
     expect(state.energyDice.map(d => d.value)).toEqual([6, 2, 5]);
     rules.autoAssignDice();
-    expect(text()).toMatch(/试进攻.*损2·余3.*守势 · 原地免伤/);
+    expect(text()).toContain('守势 · 原地免伤');
+    expect(text()).not.toContain('试进攻');
     rules.autoAssignDice();
-    expect(text()).toMatch(/换回守势.*退一步仍损2 · 余3/);
+    expect(text()).toContain('退一步仍损2 · 余3');
+    expect(text()).not.toContain('换回守势');
     game.beginAction();
     expect(text()).toContain('留2轻功退一步');
     game.handleTileClick(3, 4);
@@ -211,6 +245,7 @@ it('一血僵局可先取消，确认后看广告回本层。奖励快照不复�
     expect(state.turn.barrier).toEqual({ max: 7, minimum: 8 });
     expect(state.canReroll).toBe(false);
     expect(state.canRetryBarrier).toBe(true);
+    expect(hudLabels(state)).toContain('重试本层');
     expect(state.threatPreview.totalAttack).toBe(0);
     const words = [];
     const ctx = new Proxy({ fillText: t => words.push(t) }, { get: (obj, key) => obj[key] ?? (() => {}) });

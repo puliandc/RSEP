@@ -193,13 +193,14 @@ describe('移步接剑', () => {
 });
 
 describe('短屏边缘点按', () => {
-    it('工具和试配的上下留白接住手指，不吃棋盘或骰子行', () => {
+    it('工具仍有触摸留白，原配骰按钮和边缘不再响应', () => {
         const { game, state } = setup();
-        const { topButtons, autoAssignBtn, dice, skillButton } = state.ui.layout;
+        const { topButtons, retryButton, dice, skillButton } = state.ui.layout;
         const target = (rect, dy) => game.getTouchTarget(rect.x + rect.w / 2, rect.y + dy);
         expect(target(topButtons.menu, -7)).toBe('leave');
         expect(target(topButtons.help, topButtons.help.h + 7)).toBe('help');
-        expect(target(autoAssignBtn, -7)).toBe('auto');
+        expect(target(retryButton, -7)).toBeNull();
+        expect(target(retryButton, retryButton.h / 2)).toBeNull();
         expect(target(skillButton, 93)).toBe('skill');
         expect(game.getTouchTarget(617, 779)).toBe('tile:5,5');
         expect(target(dice.d3, 0)).toBe('recall:d3');
@@ -300,16 +301,42 @@ describe('键鼠与触控共用配骰状态', () => {
         expect(state.turn).toMatchObject({ goldenBellTotal: 7, subjugationTotal: 5 });
     });
 
-    it('拖着六点骰按 A 自动配骰，松手保留推荐分配', () => {
+    it('调试局不响应重投，正式局需要广告可用、已存档且本层未领', () => {
+        const { game, state } = setup();
+        const { x, y, w, h } = state.ui.layout.rerollBtn;
+        const target = () => game.getTouchTarget(x + w / 2, y + h / 2);
+        state.rewardVideoAvailable = true;
+        state.checkpoint = { levelIndex: 1, hp: 6 };
+        expect(state.canReroll).toBe(true);
+        expect(target()).toBeNull();
+        state.debug = false;
+        state.checkpointSaved = false;
+        expect(target()).toBeNull();
+        state.checkpointSaved = true;
+        expect(target()).toBe('reroll');
+        state.checkpoint.rerollUsed = true;
+        expect(target()).toBeNull();
+    });
+
+    it('配骰时按 A 不会替玩家分配或清空选择', () => {
+        const { state, key } = setup();
+        setEnergyDice(state, [6, 4, 1]);
+        key('1');
+        key('a');
+        expect(state.ui.selectedDiceId).toBe('d1');
+        expect(state.energyDice.every(d => !d.assignedTo)).toBe(true);
+    });
+
+    it('拖着六点骰按 A 不打断拖放，松手以玩家选择的轻功为准', () => {
         const { state, mouse, key, slots } = setup();
         key('1');
         mouse('mousedown', state.ui.layout.dice.d1);
         mouse('mousemove', slots.footwork);
         expect(state.ui.draggingDiceId).toBe('d1');
         key('a');
-        expect(state.ui.draggingDiceId).toBeNull();
+        expect(state.ui.draggingDiceId).toBe('d1');
         mouse('mouseup', slots.footwork);
-        expect(state.energyDice.map(die => die.assignedTo)).toEqual(['goldenBell', 'subjugation', 'footwork']);
+        expect(state.energyDice.map(die => die.assignedTo)).toEqual(['footwork', 'subjugation', null]);
     });
 
     it('拖着已选中的骰子按 F 重掷，迟到的松手不能放置新骰', () => {

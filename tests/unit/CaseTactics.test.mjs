@@ -15,7 +15,7 @@ const { UI } = GameConfig;
 const layout = {
     diceTray: { x: 32, y: UI.BOTTOM_UI_START, w: 686, h: 116 },
     skillButton: { x: 32, y: 798, w: 156, h: 86 },
-    autoAssignBtn: { x: 562, y: 798, w: 156, h: 86 },
+    retryButton: { x: 562, y: 798, w: 156, h: 86 },
     threatBar: { x: 32, y: UI.THREAT_BAR_Y, w: 686, h: UI.THREAT_BAR_HEIGHT }
 };
 
@@ -86,7 +86,7 @@ describe('拔剑后的进攻提示', () => {
         expect(side.text()).toContain('走到射程内');
     });
 
-    it('试配退出旧检视，换成轻功也给出这套的低损格，并在换前说明代价', () => {
+    it('退出检视后只显示当前配法的落点预伤，不显示切换方案按钮', () => {
         const view = hand(LevelData[0]);
         const { ui, turnSystem: rules } = view.state;
         Object.assign(ui, { inspectedMonsterId: 'm2', inspectionUntil: Date.now() + 2000 });
@@ -94,12 +94,13 @@ describe('拔剑后的进攻提示', () => {
         expect(ui).toMatchObject({ inspectedMonsterId: null, inspectionUntil: 0 });
         drawActionStrip(view, layout);
         expect(view.text()).toContain('金框免伤');
-        expect(view.text()).toContain('预演损2');
+        expect(view.text()).not.toMatch(/试加轻功|预演损2/);
         rules.autoAssignDice();
         expect(rules.plannedLanding?.threat.predictedDamage).toBe(2);
         view.lines.length = 0;
         drawActionStrip(view, layout);
-        expect(view.text()).toContain('原配免伤');
+        expect(view.text()).toContain('金框损 2');
+        expect(view.text()).not.toMatch(/换回原配|原配免伤/);
     });
 
     it('走攻预演只留盾牌，走过证格后才标为可斩', () => {

@@ -129,7 +129,7 @@ function instructions(state) {
     });
     drawActionStrip({ ctx, state }, {
         skillButton: { x: 40, y: 800, w: 150, h: 88 },
-        autoAssignBtn: { x: 560, y: 800, w: 150, h: 88 }
+        retryButton: { x: 560, y: 800, w: 150, h: 88 }
     });
     if (state.phase === 'adventurer') drawTurnSummary({ ctx, state }, { x: 40, y: 910, w: 670 });
     return lines.join(' ');

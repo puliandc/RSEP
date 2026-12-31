@@ -10,7 +10,7 @@ import {
 
 const strip = {
     skillButton: { x: 32, y: 798, w: 156, h: 86 },
-    autoAssignBtn: { x: 562, y: 798, w: 156, h: 86 }
+    retryButton: { x: 562, y: 798, w: 156, h: 86 }
 };
 const end = {
     panel: { x: 45, y: 198, w: 660, h: 820 },

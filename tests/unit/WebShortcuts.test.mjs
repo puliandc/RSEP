@@ -22,9 +22,9 @@ it('卷首、择派、普通配骰和确认弹窗各自只显示当前能用的�
     expect(keys()).not.toContain('a');
     s.phase = 'energy';
     s.turnSystem.rollEnergyDice(false, [3, 4, 5]);
-    expect(keys()).toContain('a');
+    expect(keys()).not.toContain('a');
     expect(keys()).not.toContain(' ');
-    s.turnSystem.autoAssignDice();
+    ['footwork', 'subjugation', 'goldenBell'].forEach((slot, i) => s.turnSystem.assignDieToSlot(s.energyDice[i].id, slot));
     expect(keys()).toContain(' ');
     s.phase = 'adventurer';
     expect(keys()).not.toContain('a');

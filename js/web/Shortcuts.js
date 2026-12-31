@@ -49,7 +49,6 @@ function practiceKeys(state) {
         const attack = state.monsters.some(m => m.hp > 0 && target === `tile:${m.x},${m.y}`);
         rows.push(attack ? ['Enter', '向金框出剑'] : ['ArrowUp', '向上走一格']);
     }
-    if (state.phase === 'energy' && state.stats.turnsTaken > 1 && !target?.startsWith('tile:')) rows.push(['a', '试配一次']);
     if (state.turnSystem.canReturnToOrigin) rows.push(['z', GameConfig.TEXT.RETURN]);
     return [...rows, ['Escape', '退出练习']];
 }
@@ -65,7 +64,6 @@ function battleKeys(state) {
     if (state.school) rows.push(['g', state.school.guide ? '自己试' : '看指引'], ['t', '重来'],
         ['Escape', state.school.pairId ? '回到题册' : '退出试招']);
     else if (state.riddle) rows.push(['f', state.ui.riddleGuide ? '停止指引' : '破局提示']);
-    else if (state.phase === 'energy') rows.push(['a', state.turnSystem.diceComparison?.alternate ? '切换方案' : '一键试配']);
     if (state.canRetryBarrier) rows.push(['t', '看广告重开本关']);
     if (state.turnSystem.classSystem.isSkillAvailable()) {
         const skill = ClassData[state.player.class].skills[0].name;

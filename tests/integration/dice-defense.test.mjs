@@ -92,7 +92,7 @@ describe('一键试配的守位与进攻', () => {
         }
     });
 
-    it('首按展示守位金框、再按改为进攻点、手动改配后不冒用旧建议', () => {
+    it('异闻保留当前守位及进攻预演，不提供一键配骰，手动改配后不冒用旧建议', () => {
         const rules = start(11, [4, 1, 1]);
         const { state } = rules;
         state.turnSystem = rules;
@@ -101,15 +101,18 @@ describe('一键试配的守位与进攻', () => {
         const text = () => {
             labels.length = 0;
             drawActionStrip({ ctx, state }, {
-                skillButton: { x: 32, y: 798, w: 156, h: 86 }, autoAssignBtn: { x: 562, y: 798, w: 156, h: 86 }
+                skillButton: { x: 32, y: 798, w: 156, h: 86 }, retryButton: { x: 562, y: 798, w: 156, h: 86 }
             });
             return labels.join(' ');
         };
+        expect(text()).not.toContain('一键配骰');
         rules.autoAssignDice();
         expect(rules.plannedLanding).toMatchObject({ x: 5, y: 2, threat: { predictedDamage: 0 } });
         expect(text()).toContain('金框免伤');
+        expect(text()).not.toMatch(/试连斩|试斩妖/);
         rules.autoAssignDice();
         expect(text()).toContain('可斩');
+        expect(text()).not.toContain('换回原配');
         const alternate = rules.diceComparison.alternateLanding;
         if (alternate) expect(rules.plannedLanding).toMatchObject({ x: alternate.x, y: alternate.y });
         else expect(rules.plannedLanding).toBeNull();

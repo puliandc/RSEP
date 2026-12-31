@@ -71,12 +71,17 @@ it('第二轮沿原路线绕墙出剑，再看右蝎移到虚影处反击，说�
         expect(text).toEqual([]);
         expect(state.ui.dialog).toBeNull();
     }
-    ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) => rules.assignDieToSlot(state.energyDice[i].id, slot));
+    function placeRoll() {
+        ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) => {
+            expect(rules.assignDieToSlot(state.energyDice[i].id, slot)).toBe(true);
+        });
+    }
+    placeRoll();
     moveUp();
     rules.executeEndTurn();
     state.rollEndTime = 0;
     rules.update();
-    rules.autoAssignDice();
+    placeRoll();
     expect(player).toMatchObject({ x: 0, y: 4 });
     expect(upper).toMatchObject({ x: 2, y: 1 });
     expect(rules.hasLineOfSight(0, 4, 2, 1)).toBe(false);
@@ -178,20 +183,21 @@ it('后两轮、正式战与门派试招均恢复可用槽的提示', () => {
     checkOpen();
 });
 
-it('秘典解释首轮锁骰、后两轮求助和练习的胜利条件，回主卷后恢复一般法则', () => {
+it('秘典解释首轮锁骰、后两轮手动换骰和练习的胜利条件，回主卷后恢复一般法则', () => {
     const { state, help } = scene();
     const practice = help();
     expect(practice).toMatch(/首轮.*不能撤回/);
-    expect(practice).toMatch(/试配一次.*帮我配骰/);
+    expect(practice).toMatch(/后两轮.*撤回.*互换/);
+    expect(practice).toMatch(/盾牌.*降伏.*合击.*护体/);
     expect(practice).toMatch(/斩.*蝎/);
-    expect(practice).not.toMatch(/一键配骰|点关名|前往阶梯/);
+    expect(practice).not.toMatch(/一键配骰|试配一次|帮我配骰|点关名|前往阶梯/);
     state.practice = null;
     const normal = help();
-    expect(normal).toMatch(/一键配骰.*有备选.*切换/);
+    expect(normal).toMatch(/点已放入的骰子.*收回/);
     expect(normal).toMatch(/妖物会绕墙.*虚影/);
     expect(normal).toMatch(/阴影.*隔墙.*双方/);
     expect(normal).toContain('点关名');
-    expect(normal).not.toContain('试配一次');
+    expect(normal).not.toMatch(/一键配骰|试配一次|帮我配骰/);
     state.debug = true;
     expect(help()).not.toContain('点关名');
     state.debug = false;

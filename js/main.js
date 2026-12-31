@@ -1107,14 +1107,14 @@ export default class Main {
             h: ui.THREAT_BAR_HEIGHT
         };
 
-        // 3. Skill Button & Auto-Assign Button
+        // 3. Skill Button & Trial / Riddle Retry Button
         const skillButton = {
             x: ui.SKILL_BUTTON_X,
             y: ui.SKILL_BUTTON_Y,
             w: ui.SKILL_BUTTON_WIDTH,
             h: ui.SKILL_BUTTON_HEIGHT
         };
-        const autoAssignBtn = {
+        const retryButton = {
             x: width - 188,
             y: ui.SKILL_BUTTON_Y,
             w: 156,
@@ -1248,7 +1248,7 @@ export default class Main {
             topButtons,
             threatBar,
             skillButton,
-            autoAssignBtn,
+            retryButton,
             diceTray: { x: 32, y: ui.BOTTOM_UI_START, w: width - 64, h: 116 },
             diceArea: { x: diceRowX, y: diceRowY, w: diceRowW, h: diceSize },
             dice: {
@@ -1634,10 +1634,6 @@ export default class Main {
             case 'debug': this.debugSkipLevel(); break;
             case 'skill': this.useSkill(); break;
             case 'talisman': this.chooseTalisman(Number(key)); break;
-            case 'auto':
-                this.turnSystem.autoAssignDice();
-                ui.selectedDiceId = null;
-                break;
             case 'recall':
                 this.turnSystem.clearDieAssignment(key);
                 ui.selectedDiceId = null;
@@ -2178,8 +2174,8 @@ export default class Main {
                 return;
             }
         }
-        // 网页「一键配骰」和键盘左移都用 A，行动中不要让网页按钮变成一次移动。
-        if (e.fromHotkey && lower === 'a' && phase !== 'energy') return;
+        // 配骰时不响应 A，旧网页快捷键也不能触发左移。
+        if (lower === 'a' && (phase === 'energy' || e.fromHotkey)) return;
         if (/^(arrow(up|down|left|right)|[1234qwerasdf]|enter| )$/.test(lower)) notePlay(this.gameState);
 
         const practice = this.gameState.practice;
@@ -2272,7 +2268,7 @@ export default class Main {
                 this.returnToOrigin();
                 return;
             }
-            // 配骰时 A、W 仍是试配和降伏槽。方向键在两阶段都可走格或攻击相邻妖物。
+            // 配骰时 W 仍是降伏槽。方向键在两阶段都可走格或攻击相邻妖物。
             const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
             const alias = phase === 'adventurer' && { w: 'ArrowUp', s: 'ArrowDown', a: 'ArrowLeft', d: 'ArrowRight' }[lower];
             const delta = directions[alias || key];
@@ -2297,7 +2293,7 @@ export default class Main {
                 this.requestRestart();
                 return;
             }
-            if (this.gameState.ui.draggingDiceId && /^[123qweraf]$/.test(lower)) {
+            if (this.gameState.ui.draggingDiceId && /^[123qwerf]$/.test(lower)) {
                 this.inputManager.cancelTouch();
             }
             if (['1', '2', '3'].includes(key)) {
@@ -2320,14 +2316,6 @@ export default class Main {
             if (slotMap[lower]) {
                 e.preventDefault();
                 this.placeDie(slotMap[lower]);
-                return;
-            }
-
-            if (lower === 'a') {
-                e.preventDefault();
-                if (this.gameState.riddle || !practiceAllows(this.gameState, 'auto')) return;
-                this.turnSystem.autoAssignDice();
-                this.gameState.ui.selectedDiceId = null;
                 return;
             }
 

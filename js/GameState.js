@@ -212,6 +212,11 @@ export class GameState {
             && floor && !floor.atShrine && floor.levelIndex === this.levelIndex && floor.classId === this.player.class);
     }
 
+    // 调试局隐藏入口，已领取奖励的恢复仍按原有资格判断。
+    get showRerollButton() {
+        return !this.debug && this.canReroll;
+    }
+
     get canReroll() {
         return !this.fixedBattle && this.phase === 'energy' && !this.turn.barrier && this.rewardReady
             && !!this.checkpoint && !this.checkpoint.rerollUsed && this.monsters.some(m => m.hp > 0);

@@ -18,12 +18,6 @@ export function inspectionTarget(state) {
     return phase === 'energy' || phase === 'adventurer' ? ui.inspectedMonsterId : null;
 }
 
-// 练习首回合隐藏试配，教学浮窗可占满整行。后两轮同时让出绘制区和点击区。
-export function autoAssignVisible(state) {
-    return state.phase === 'energy' && !state.school && !state.riddle
-        && (!state.practice || state.stats.turnsTaken > 1);
-}
-
 // 试招金框出现后隐去旧落点，连线和预伤也切回原地。关掉指引仍能看到自己的选择。
 export function visibleLanding(state) {
     if (state.phase === 'adventurer' && state.school?.pairId && state.school.guide) return null;
@@ -218,10 +212,10 @@ export function targetAt(state, x, y) {
         return arrivalTarget(state, gx, gy) ? 'tile:' + gx + ',' + gy : null;
     }
     if (state.school) {
-        if (button(layout.autoAssignBtn)) return 'trial';
+        if (button(layout.retryButton)) return 'trial';
     } else if (state.riddle) {
         if (button(layout.skillButton)) return ui.riddleGuide ? 'stopGuide' : 'hint';
-        if (button(layout.autoAssignBtn)) return 'riddle:' + state.riddle.id;
+        if (button(layout.retryButton)) return 'riddle:' + state.riddle.id;
     } else if (state.revisit) {
         if (button(layout.skillButton) || hit(layout.header)) return 'chapter';
     } else if (!state.practice && hit(layout.header)) return state.debug ? 'debug' : 'chapter';
@@ -233,9 +227,8 @@ export function targetAt(state, x, y) {
         return phase === 'adventurer' || (state.turnSystem && !state.turnSystem.allocationIssue) ? 'end' : null;
     }
     if (phase === 'energy') {
-        if (button(layout.autoAssignBtn) && autoAssignVisible(state)) return 'auto';
         if (state.canRetryBarrier && hit(layout.rerollBtn)) return 'retryBarrier';
-        if (state.canReroll && hit(layout.rerollBtn)) return 'reroll';
+        if (state.showRerollButton && hit(layout.rerollBtn)) return 'reroll';
         for (const die of state.energyDice) {
             if (hit(layout.dice[die.id])) return (die.assignedTo ? 'recall:' : 'drag:') + die.id;
         }

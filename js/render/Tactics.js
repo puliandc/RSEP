@@ -1,4 +1,4 @@
-import { autoAssignVisible, canStrikeInRange, inspectionTarget, visibleLanding } from '../Interaction.js';
+import { canStrikeInRange, inspectionTarget, visibleLanding } from '../Interaction.js';
 import { GameConfig } from '../GameConfig.js';
 import { ClassData, getSwordReserveValue } from '../ClassSystem.js';
 import { availableHits } from '../StrikePreview.js';
@@ -207,7 +207,7 @@ function strikeTip(strike, state) {
         const risk = afterLoss ? `损${afterLoss}` : '免伤';
         const idle = loss ? `损${loss}` : '免伤';
         if (ready && loss !== afterLoss) return [action, `不攻${idle} · 攻后${risk}`];
-        return [action, ready ? `攻后就地收剑${risk}` : `攻后${risk} · 可换守势`];
+        return [action, ready ? `攻后就地收剑${risk}` : `攻后${risk} · 可先改配`];
     }
     if (strike.beforeMove) {
         const risk = afterLoss ? `损${afterLoss}` : '免伤';
@@ -439,7 +439,7 @@ function battleTip(state) {
             if (landing?.escapeDie) return [`金框${risk} · 留退路`, `下轮轻功骰${landing.escapeDie}点可避开合击`];
             return [`守势 · ${tile ? '金框' : '原地'}${risk}`,
                 tile ? '点金框移动，也能走别格'
-                    : plan.showingAlternate && plan.primaryStrike?.trade ? '安全等骰，可换回进攻' : '点青格移动，点妖物出剑'];
+                    : plan.showingAlternate && plan.primaryStrike?.trade ? '可收剑等骰，也可改配' : '点青格移动，点妖物出剑'];
         }
     }
     if (turnSystem.plannedLanding) return energyDice.every(d => d.assignedTo)
@@ -451,61 +451,11 @@ function battleTip(state) {
     return ['先点骰，再点属性槽', '也可直接拖入槽内'];
 }
 
-// 两种守势等损时，把增减标在切换键上。轻功等属性的数值均为下一次点按的变化量。
-function showGuardShift(ctx, rect, comparison) {
-    const sign = comparison.showingAlternate ? -1 : 1;
-    const changes = Object.entries(comparison.guardShift).map(([key, n]) => [stats[key], sign * n]);
-    const line = positive => {
-        const entries = changes.filter(([, n]) => positive ? n > 0 : n < 0);
-        return entries.map(([name, n]) => (entries.length === 1 ? name : name[0]) + (n > 0 ? '+' : '') + n).join(' ');
-    };
-    const gain = line(true);
-    drawAction(ctx, rect, gain.length > 4 ? gain : '试' + gain, {
-        subLabel: comparison.showingAlternate ? '换回原配' : line(false),
-        primary: false, fontSize: 27, subFontSize: 25
-    });
-}
-
-function drawAuto(ctx, rect, comparison, hp) {
-    if (comparison?.guardShift) return showGuardShift(ctx, rect, comparison);
-    const alternate = comparison?.showingAlternate;
-    const reason = comparison?.strike;
-    if (reason?.retreat?.halfRetreat) {
-        const loss = reason.afterLoss;
-        drawAction(ctx, rect, alternate ? '换回守势' : '试进攻', {
-            subLabel: alternate ? '原地免伤' : `损${loss}·余${hp - loss}`, primary: false,
-            fontSize: 30, subFontSize: 27
-        });
-        return;
-    }
-    const gain = stats[comparison?.gain];
-    const canSwitch = !!comparison?.alternate;
-    const guard = comparison?.alternateIntent === 'guard';
-    const first = comparison?.primaryStrike;
-    const originalLoss = first?.afterLoss ?? comparison?.primaryLoss;
-    const rescue = reason?.afterLoss < hp && originalLoss >= hp;
-    const costly = guard && comparison.alternateLoss > originalLoss;
-    const risk = n => n >= hp ? '倒下' : n ? '损' + n : '免伤';
-    const label = !comparison ? '一键配骰' : !canSwitch ? '已配妥' : alternate ? (comparison.seal && !comparison.primaryLanding ? '回原地' : '换回原配')
-        : comparison.seal ? '试借印' : rescue ? '试脱险' : costly && gain ? '试加' + gain : guard ? '试守势' : reason?.hits > 1 ? '试连斩'
-        : reason ? (reason.tier === 2 ? '试斩妖' : '试破防') : '试加' + gain;
-    const subLabel = !comparison ? '可再调整' : !canSwitch ? '可行动'
-        : comparison.seal ? alternate ? (comparison.primaryLanding ? '回到进路' : '原地守势') : comparison.seal.replace('下回合', '')
-        : costly ? alternate ? '原配' + risk(originalLoss) : '预演' + risk(comparison.alternateLoss)
-        : alternate ? (guard ? '当前守势' : reason?.stop ? '留降伏' : gain ? '已加' + gain : '脱险走法')
-        : first?.trade ? '原地免伤' : first ? '当前攻势' : comparison.detour ? '绕墙路线' : comparison.primaryIntent === 'approach' ? '当前靠近'
-        : comparison.primaryIntent === 'guard' ? '当前守势' : '偏' + stats[comparison.recommended[0]];
-    drawAction(ctx, rect, label, {
-        subLabel, enabled: !comparison || canSwitch, primary: false, fontSize: 30, subFontSize: 27
-    });
-}
-
 export function drawActionStrip({ ctx, state }, layout, next) {
-    const { skillButton: skill, autoAssignBtn: auto } = layout;
-    const showAuto = autoAssignVisible(state);
+    const { skillButton: skill, retryButton } = layout;
     const retry = state.school && (state.phase === 'energy' || state.phase === 'adventurer');
     const textX = state.practice ? skill.x : skill.x + skill.w + 12;
-    const width = (showAuto || retry ? auto.x - 12 : auto.x + auto.w) - textX;
+    const width = (retry ? retryButton.x - 12 : retryButton.x + retryButton.w) - textX;
     if (state.revisit) {
         const { x, y, taken } = state.evidence;
         const left = state.monsters.filter(m => m.hp > 0).length;
@@ -522,12 +472,8 @@ export function drawActionStrip({ ctx, state }, layout, next) {
         });
     }
     if (retry) {
-        drawAction(ctx, auto, '重来', { primary: false, enabled: !state.player.isMoving, fontSize: 29 });
-    } else if (showAuto && state.practice) {
-        const correct = next?.target?.startsWith('tile:');
-        const label = correct ? '已配妥' : state.stats.turnsTaken === 2 ? '试配一次' : '帮我配骰';
-        drawAction(ctx, auto, label, { primary: false, enabled: !correct, fontSize: 27 });
-    } else if (showAuto) drawAuto(ctx, auto, state.turnSystem.diceComparison, state.player.hp);
+        drawAction(ctx, retryButton, '重来', { primary: false, enabled: !state.player.isMoving, fontSize: 29 });
+    }
     const inspecting = inspectionTarget(state);
     // 遮挡教学沿用战斗栏，长按时让位给检视。其他练习步骤由教学浮窗绘制。
     if (state.practice && !next?.inline && !inspecting) return;

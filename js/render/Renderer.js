@@ -756,7 +756,7 @@ export class Renderer {
         const next = this.state.school ? schoolHint(this.state) : practiceHint(this.state, this.showShortcuts);
         const cue = this.state.ui.riddleGuide && riddleCue(this.state);
 
-        // 3. Skill Seal Button + Tactical Inspector / Auto-Assign Strip
+        // 3. Skill Seal Button + Tactical Inspector
         if (layout.skillButton) {
             if (this.state.riddle) drawRiddleStrip(this, layout, cue);
             else drawActionStrip(this, layout, next || clue);
@@ -932,8 +932,8 @@ export class Renderer {
             drawAction(this.ctx, layout.rerollBtn, '重试本层', {
                 subLabel: this.state.debug ? '模拟广告' : '看广告', primary: false, fontSize: 30, subFontSize: 27
             });
-        } else if (this.state.canReroll) {
-            drawAction(this.ctx, layout.rerollBtn, this.state.debug ? '模拟重投' : '广告重投', {
+        } else if (this.state.showRerollButton) {
+            drawAction(this.ctx, layout.rerollBtn, '广告重投', {
                 subLabel: '先看条件', primary: false, fontSize: 30, subFontSize: 27
             });
         }

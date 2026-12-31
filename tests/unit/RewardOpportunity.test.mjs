@@ -67,10 +67,10 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
             state.monsters[2].y = 3;
             state.turnSystem.updateMonsterIntents();
         }
-        const route = new RegExp('走金框攻纸人' + hits + '剑免伤');
-        expect(checkOffer(state, target, route).detail).toContain('试配');
+        const route = new RegExp('到[1-6]行[1-6]列攻纸人' + hits + '剑免伤');
+        expect(checkOffer(state, target, route).detail).not.toMatch(/试配|金框/);
         state.turnSystem.autoAssignDice();
-        expect(checkOffer(state, target, route).detail).toContain('现骰');
+        checkOffer(state, target, route);
         verifySafeStrike(state, '纸人', hits);
     });
 
@@ -93,7 +93,7 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
         verifySafeStrike(state, '纸人', 1);
     });
 
-    it('符骰仍留在射程槽，按两颗余骰试配，不把借符说成普通攻势', () => {
+    it('符骰仍留在射程槽，用两颗余骰推算，不把借符说成普通攻势', () => {
         const state = encounter(6, 6, [2, 1, 3, 3]);
         state.player.class = 'maoshanDaoist';
         const rules = state.turnSystem;
@@ -104,16 +104,16 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
         verifySafeStrike(state, '纸人', 1);
     });
 
-    it('借地印要走近攻后再退，切到守势后提示换回', () => {
+    it('借地印要走近攻后再退，切到守势后仍说明落点', () => {
         const state = encounter(2, 4, [3, 1, 1, 3], [1, 2, 3]);
         const rules = state.turnSystem;
         const target = '石将破防，至少1颗≥4点约88%';
-        checkOffer(state, target, /走攻灯魅1剑再退免伤/);
+        checkOffer(state, target, /到[1-6]行[1-6]列攻灯魅1剑再退免伤/);
         rules.autoAssignDice();
         expect(rules.shownStrike.loss).toBeGreaterThan(0);
         expect(rules.shownStrike.retreat).toMatchObject({ x: 0, y: 4 });
         rules.autoAssignDice();
-        checkOffer(state, target, /换回.*走攻灯魅1剑再退免伤/);
+        checkOffer(state, target, /到[1-6]行[1-6]列攻灯魅1剑再退免伤/);
         rules.autoAssignDice();
         verifySafeStrike(state, '灯魅', 1);
     });

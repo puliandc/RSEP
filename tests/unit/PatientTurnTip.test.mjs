@@ -53,7 +53,7 @@ function tip(state) {
         fillText(text) { lines.push({ text, size: Number(this.font.match(/(\d+)px/)[1]) }); }
     };
     drawActionStrip({ ctx, state }, {
-        skillButton: { x: 32, y: 798, w: 156, h: 86 }, autoAssignBtn: { x: 562, y: 798, w: 156, h: 86 }
+        skillButton: { x: 32, y: 798, w: 156, h: 86 }, retryButton: { x: 562, y: 798, w: 156, h: 86 }
     });
     return lines.slice(-2).map(({ text, size }) => {
         if (!state.selectedTile && !state.caseId && !state.fixedBattle && !state.threatPreview.predictedDamage) {
@@ -231,23 +231,28 @@ it('首领原地不动时不承诺靠近，异闻和固定战不套用主卷留�
     expect(tip(state).join('')).not.toContain('金骰');
 });
 
-it('两种守势都免伤时，试配键明确显示下次点按的增减和还原', () => {
+it('两种守势都免伤时，操作栏占满技能右侧，不另外绘制试配键', () => {
     const state = prepare(7, [5, 2, 1], { baseDefense: 2, baseAttack: 2 });
-    const rules = state.turnSystem;
-    const auto = { x: 562, y: 798, w: 156, h: 86 };
-    const button = () => {
-        const entries = [];
+    const skillButton = { x: 32, y: 798, w: 156, h: 86 };
+    const retryButton = { x: 562, y: 798, w: 156, h: 86 };
+    function checkStrip() {
+        const lines = [];
         const ctx = new Proxy({
-            fillText(text, x) { if (x === 640) entries.push(text); }
+            fillText(text, x, y, width) {
+                if (x > skillButton.x + skillButton.w) lines.push({ x, width });
+            }
         }, { get: (o, k) => o[k] ?? (() => {}) });
-        drawActionStrip({ ctx, state }, {
-            skillButton: { x: 32, y: 798, w: 156, h: 86 }, autoAssignBtn: auto
-        });
-        return entries;
-    };
-    expect(button()).toEqual(['试护体+4', '轻功-4']);
-    rules.autoAssignDice();
-    expect(button()).toEqual(['试轻功+4', '换回原配']);
+        drawActionStrip({ ctx, state }, { skillButton, retryButton });
+        expect(lines).toHaveLength(2);
+        for (const line of lines) {
+            const rightEdge = line.x + line.width / 2;
+            expect(rightEdge).toBeGreaterThan(retryButton.x + retryButton.w / 2);
+            expect(rightEdge).toBeLessThanOrEqual(retryButton.x + retryButton.w);
+        }
+    }
+    checkStrip();
+    state.turnSystem.autoAssignDice();
+    checkStrip();
     expect(state.turn.goldenBellTotal).toBe(7);
     expect(state.turn.footworkTotal).toBe(2);
 });

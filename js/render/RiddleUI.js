@@ -156,7 +156,7 @@ function drawTurnBar(ctx, state) {
 }
 
 export function drawRiddleStrip({ ctx, state }, layout, cue) {
-    const { skillButton: hint, autoAssignBtn: restart } = layout;
+    const { skillButton: hint, retryButton: restart } = layout;
     const x = hint.x + hint.w + 12;
     const width = restart.x - x - 12;
     const status = progress(state);

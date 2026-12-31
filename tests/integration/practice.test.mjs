@@ -146,13 +146,23 @@ function advanceMonsters(state, tick) {
     expect(state.phase).toBe('energy');
 }
 
+function placeSecondRoll({ state, tap }) {
+    const { dice, slots } = state.ui.layout;
+    tap(dice.d2);
+    tap(slots.subjugation);
+    tap(dice.d3);
+    tap(slots.footwork);
+    tap(dice.d1);
+    tap(slots.goldenBell);
+    expect(practiceHint(state)).toMatchObject({ target: 'tile:0,3', inline: true });
+}
+
 function startThirdRound(session) {
     const { state, tap, tick } = session;
     startFirstMove(session);
     endRound(session);
     expect(state.player.hp).toBe(6);
-    const { autoAssignBtn } = state.ui.layout;
-    tap(autoAssignBtn);
+    placeSecondRoll(session);
     tap(tile(0, 3));
     tick(200);
     tap(tile(2, 1));
@@ -257,7 +267,7 @@ describe('三回合练习与正式进度隔离', () => {
         const { state, tap, tick, expectProgressUntouched } = session;
         startFirstMove(session);
         endRound(session);
-        tap(state.ui.layout.autoAssignBtn);
+        placeSecondRoll(session);
         tap(tile(0, 3));
         expect(state.player.isMoving).toBe(true);
         if (input === 'key') session.game.handleKeyDown({ key: 'Enter', preventDefault() {} });
@@ -359,7 +369,7 @@ describe('三回合练习与正式进度隔离', () => {
         tick(400);
         press(' ');
         advanceMonsters(state, tick);
-        press('a', 'ArrowUp');
+        press('1', 'e', '2', 'w', '3', 'q', 'ArrowUp');
         tick(400);
         expect(practiceHint(state, true).action).toContain('Enter');
         press('Enter');
@@ -378,21 +388,23 @@ describe('三回合练习与正式进度隔离', () => {
         expectProgressUntouched();
     });
 
-    it('第三回合先自己配骰，配错能看懂缺口，也可求助后继续', () => {
+    it('第三回合看斩后免伤目标，配错后可手动换骰补足护体', () => {
         const session = setup(savedFloor());
-        const { game, state, expectProgressUntouched } = session;
+        const { game, state, drag, expectProgressUntouched } = session;
         startThirdRound(session);
-        expect(practiceHint(state).target).toBe('tray');
-        expect(practiceAllows(state, 'auto')).toBe(true);
-        const rules = game.turnSystem;
-        rules.assignDieToSlot('d1', 'subjugation');
-        rules.assignDieToSlot('d2', 'goldenBell');
-        rules.assignDieToSlot('d3', 'footwork');
+        expect(practiceHint(state)).toMatchObject({
+            target: 'tray', action: expect.stringContaining('免伤'), reason: expect.stringMatching(/斩后合击.*4.*护体.*高过 4/)
+        });
+        expect(practiceAllows(state, 'auto')).toBe(false);
+        const { dice, slots } = state.ui.layout;
+        drag(dice.d1, slots.subjugation);
+        drag(dice.d2, slots.goldenBell);
+        drag(dice.d3, slots.footwork);
         expect(practiceHint(state)).toMatchObject({ target: 'slot:subjugation', action: expect.stringContaining('差 1') });
         expect(practiceHint(state).action).toContain('斩后合击 4');
         expect(practiceHint(state).reason).toMatch(/降伏.*4.*拖到护体/);
         expect(practiceAllows(state, 'tile:0,2')).toBe(false);
-        expect(rules.autoAssignDice()).toBe(true);
+        drag(slots.subjugation, slots.goldenBell);
         expect(state.turn).toMatchObject({ footworkTotal: 2, subjugationTotal: 4, goldenBellTotal: 5 });
         expect(state.threatPreview).toMatchObject({ totalAttack: 8, predictedDamage: 1 });
         expect(practiceHint(state).reason).toMatch(/斩后.*4.*护体 5.*免伤/);
@@ -470,10 +482,10 @@ describe('三回合练习与正式进度隔离', () => {
         const { game, state, tap, drag, tick, expectProgressUntouched } = setup(savedFloor());
         game.startPractice();
         tick(600);
-        const { dice, slots, autoAssignBtn, skillButton, rerollBtn, topButtons, helpModal } = state.ui.layout;
+        const { dice, slots, retryButton, skillButton, rerollBtn, topButtons, helpModal } = state.ui.layout;
         const { x, y, w, h } = state.ui.layout.exitPractice;
         expect(game.getTouchTarget(Math.round(x + w / 2), Math.round(y + h / 2))).toBeNull();
-        tap(autoAssignBtn);
+        tap(retryButton);
         tap(skillButton);
         tap(rerollBtn);
         tap(dice.d2);
@@ -496,13 +508,20 @@ describe('三回合练习与正式进度隔离', () => {
 
     it('第二回合配错后可重新调整，未达到破防要求前无法锁定', () => {
         const session = setup();
-        const { state, tap, drag } = session;
+        const { game, state, tap, drag } = session;
         startFirstMove(session);
         endRound(session);
-        expect(practiceHint(state).action).toContain('试配一次');
-        expect(practiceHint(state).reason).toMatch(/合击 8.*护体 6.*损 1/);
-        const { dice, slots, primaryButton } = state.ui.layout;
-        drag(dice.d1, slots.goldenBell);
+        const { dice, slots, primaryButton, retryButton } = state.ui.layout;
+        expect(practiceHint(state)).toMatchObject({
+            target: 'tray', action: expect.stringContaining('降伏 4'), reason: expect.stringMatching(/合击 8.*护体至少 5.*损 1/)
+        });
+        expect(practiceAllows(state, 'auto')).toBe(false);
+        tap(retryButton);
+        game.handleKeyDown({ key: 'a', preventDefault() {} });
+        expect(state.energyDice.every(die => die.assignedTo === null)).toBe(true);
+        tap(dice.d1);
+        expect(practiceHint(state)).toMatchObject({ target: null, action: expect.stringContaining('5 点骰') });
+        tap(slots.goldenBell);
         drag(dice.d2, slots.footwork);
         drag(dice.d3, slots.subjugation);
         expect(state.turn.subjugationTotal).toBe(2);
@@ -557,7 +576,7 @@ describe('四门试招与主卷隔离', () => {
         tap(state.ui.layout.skillButton);
         tick(460);
         expect(state.energyDice.map(d => d.value)).toEqual([1, 5, 2]);
-        tap(state.ui.layout.autoAssignBtn);
+        tap(state.ui.layout.retryButton);
         tick(620);
         expect(state.school.guide).toBe(false);
         expect(state.energyDice.map(d => d.value)).toEqual([4, 2, 1]);
