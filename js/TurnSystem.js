@@ -1,4 +1,4 @@
-import { reachable, stepCost } from './GridRoutes.js';
+import { firstBlockingWall, reachable, stepCost } from './GridRoutes.js';
 import { strikeBarrier } from './StrikeBarrier.js';
 import { ClassSystem } from './ClassSystem.js';
 import { GameConfig } from './GameConfig.js';
@@ -593,33 +593,7 @@ export class TurnSystem {
 
     // 返回首面石障，畅通返回 null。非法端点返回 undefined，不可出剑也不标记石障。
     firstBlockingWall(x0, y0, x1, y1) {
-        // 视线每次走一整格。缺失或带小数的终点永远不可能到达。
-        const grid = this.state.grid;
-        if (!grid || !Number.isInteger(x0) || !Number.isInteger(y0) || !Number.isInteger(x1) || !Number.isInteger(y1)
-            || x0 < 0 || x0 >= grid.cols || x1 < 0 || x1 >= grid.cols
-            || y0 < 0 || y0 >= grid.rows || y1 < 0 || y1 >= grid.rows) return undefined;
-        const dx = Math.abs(x1 - x0);
-        const dy = Math.abs(y1 - y0);
-        const sx = (x0 < x1) ? 1 : -1;
-        const sy = (y0 < y1) ? 1 : -1;
-        let err = dx - dy;
-
-        let x = x0;
-        let y = y0;
-
-        while (true) {
-            if (x === x1 && y === y1) break;
-
-            if (x !== x0 || y !== y0) {
-                const wall = this.state.walls.find(w => w.x === x && w.y === y);
-                if (wall) return wall;
-            }
-
-            let e2 = 2 * err;
-            if (e2 > -dy) { err -= dy; x += sx; }
-            if (e2 < dx) { err += dx; y += sy; }
-        }
-        return null;
+        return firstBlockingWall(this.state.grid, this.state.walls, x0, y0, x1, y1);
     }
 
     getMonstersInRange(p = this.state.player) {
@@ -637,6 +611,10 @@ export class TurnSystem {
     canAttack(monster) {
         if (!monster || monster.hp <= 0 || this.state.player.isMoving) return false;
         const p = this.state.player;
+        if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) {
+            this.eventBus?.emit('AUDIO_SFX', { name: 'error' });
+            return false;
+        }
         const dist = Math.max(Math.abs(monster.x - p.x), Math.abs(monster.y - p.y));
         if (dist > this.state.turn.range) {
             if (this.eventBus) {
@@ -645,14 +623,6 @@ export class TurnSystem {
             }
             return false;
         }
-        if (!this.hasLineOfSight(p.x, p.y, monster.x, monster.y)) {
-            if (this.eventBus) {
-                this.eventBus.emit('AUDIO_SFX', { name: 'error' });
-                this.eventBus.emit('TOAST_SHOW', { message: '石壁阻挡视线，无法锁定！', type: 'error' });
-            }
-            return false;
-        }
-
         const cost = Math.max(0, monster.defense);
         if (this.state.turn.subjugationRemaining < cost) {
             if (this.eventBus) {

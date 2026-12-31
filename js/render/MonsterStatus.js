@@ -1,7 +1,6 @@
 import { GameConfig } from '../GameConfig.js';
-import { drawBlockedBeam } from './ThreatLines.js';
 
-const { COLORS, FONTS, GRID_OFFSET_X, GRID_OFFSET_Y, TILE_SIZE } = GameConfig;
+const { COLORS, FONTS } = GameConfig;
 
 // 血条一段对应一剑。贴近格底，给尾巴、兵器和受击动作留出空间。
 export function drawMonsterLife(ctx, x, y, hp, max) {
@@ -38,23 +37,4 @@ export function drawDefenseShield(ctx, x, y, defense) {
     ctx.fillStyle = COLORS.SHIELD_TEXT;
     ctx.font = `bold 25px ${FONTS.NUM}`;
     ctx.fillText(String(defense), cx, y + 21, 26);
-}
-
-// 仅在检视射程内的实体时解释我方视线，不能把敌人移步后的合击误报为受阻。
-export function drawBlockedSight(ctx, state, from, monster, moves, wall) {
-    ctx.save();
-    drawBlockedBeam(ctx, state, from, monster, moves, wall);
-    const cx = Math.round(GRID_OFFSET_X + (wall.x + 0.5) * TILE_SIZE);
-    const cy = Math.round(GRID_OFFSET_Y + (wall.y + 0.5) * TILE_SIZE);
-    ctx.fillStyle = '#521d24';
-    ctx.fillRect(cx - 32, cy - 17, 64, 34);
-    ctx.strokeStyle = '#ff897b';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 32, cy - 17, 64, 34);
-    ctx.fillStyle = COLORS.TEXT;
-    ctx.font = `bold 24px ${FONTS.UI}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('遮挡', cx, cy, 58);
-    ctx.restore();
 }

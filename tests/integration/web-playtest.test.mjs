@@ -7,6 +7,7 @@ import { AnimationManager } from '../../js/AnimationManager.js';
 import { SpriteAnimationManager } from '../../js/SpriteAnimationManager.js';
 import { TurnSystem } from '../../js/TurnSystem.js';
 import { drawActionStrip, drawTurnSummary } from '../../js/render/Tactics.js';
+import { drawDialog } from '../../js/render/ScreenOverlays.js';
 import { evidenceTip } from '../../js/render/CaseSigils.js';
 import { captureRewardTurn } from '../../js/RewardTurn.js';
 import { nextEvidenceQuestion } from '../../js/Revisit.js';
@@ -165,7 +166,7 @@ it('缺轻功、斩不尽、遮挡、检视、重访或其他妖物存活时不�
 it('山魈岭在换攻势前说清代价，撤一步不谎报免伤，下一手全1仍可脱身', () => {
     const { game, state, storage } = example('retreat=1');
     game.eventBus.on('FX_ADD', fx => {
-        if (fx.type === 'player_move_step') fx.onComplete();
+        if (fx.type === 'player_move_step' || fx.type === 'monster_move_step') fx.onComplete();
     });
     const words = [];
     const ctx = new Proxy({ fillText: value => words.push(value) }, { get: (obj, key) => obj[key] ?? (() => {}) });
@@ -308,4 +309,50 @@ it('分击试玩可直接左右出剑或结束回合，重开基准是三道行�
     expect(game.turnSystem.getMonstersInRange()).toHaveLength(2);
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(example('battle=1', false).state.phase).toBe('title');
+});
+
+it('枯骨林隔墙不能互攻，预告和实际合击都从绕墙后的落点发出', () => {
+    const { game, state, storage } = example('shadow=1');
+    const rules = game.turnSystem;
+    const toast = vi.fn();
+    game.eventBus.on('TOAST_SHOW', toast);
+    expect(state.threatPreview).toMatchObject({
+        stationary: false, totalAttack: 5, defense: 5, predictedDamage: 1,
+        attackers: [{ id: 'm1', fromX: 0, fromY: 1, toX: 1, toY: 1 }]
+    });
+    game.handleTileClick(0, 1);
+    expect(state.phase).toBe('energy');
+    expect(state.turn.subjugationRemaining).toBe(3);
+    expect(state.ui.dialog).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+    game.endTurn();
+    expect(state.ui.dialog.kind).toBe('lethal');
+    const lines = [];
+    const ctx = new Proxy({ fillText: text => lines.push(text) }, { get: (obj, key) => obj[key] ?? (() => {}) });
+    drawDialog({ state, ctx }, state.ui.layout.dialog);
+    expect(lines.join(' ')).toContain('飞头蛮兵会绕墙出手');
+    game.eventBus.on('FX_ADD', fx => {
+        if (fx.type === 'monster_move_step') fx.onComplete();
+    });
+    game.confirmDialog();
+    expect(state.monsters[0]).toMatchObject({ x: 1, y: 1 });
+    expect(state.player.hp).toBe(0);
+    expect(state.lastHit).toMatchObject({ damage: 1, attack: 5, defense: 5 });
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(example('shadow=1', false).state.phase).toBe('title');
+    expect(example('shadow=1', true, true).state.phase).toBe('title');
+});
+
+it('枯骨林上移一格，走出阴影就能斩最后一只飞头，反击随之消失', () => {
+    const { game, state, storage } = example('shadow=1');
+    const rules = game.turnSystem;
+    expect(rules.getMonstersInRange()).toEqual([]);
+    expect(rules.beginAdventurerPhase()).toBe(true);
+    expect(rules.spendFootwork(rules.findPathTo(2, 1).cost)).toBe(true);
+    state.player.y = 1;
+    rules.updateMonsterIntents();
+    expect(rules.getMonstersInRange()).toEqual([state.monsters[0]]);
+    expect(rules.attackMonster('m1')).toBe(true);
+    expect(state.threatPreview.totalAttack).toBe(0);
+    expect(storage.setItem).not.toHaveBeenCalled();
 });

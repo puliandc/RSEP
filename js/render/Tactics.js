@@ -529,9 +529,9 @@ export function drawActionStrip({ ctx, state }, layout, next) {
         drawAction(ctx, auto, label, { primary: false, enabled: !correct, fontSize: 27 });
     } else if (showAuto) drawAuto(ctx, auto, state.turnSystem.diceComparison, state.player.hp);
     const inspecting = inspectionTarget(state);
-    // 练习的浮窗在战斗层之后单独绘制，长按检视时才还原战斗信息。
-    if (state.practice && !inspecting) return;
-    const instruction = next && (state.school || !state.turnSystem.diePreview);
+    // 遮挡教学沿用战斗栏，长按时让位给检视。其他练习步骤由教学浮窗绘制。
+    if (state.practice && !next?.inline && !inspecting) return;
+    const instruction = next && (state.school || next.inline || !state.turnSystem.diePreview);
     const lines = instruction && !inspecting ? [next.action, next.reason] : battleTip(state);
     const center = Math.round(textX + width / 2);
     drawPixelPlaque(ctx, textX, skill.y, width, skill.h, {
@@ -557,8 +557,12 @@ function inspectionSummary(state, enemy) {
     if (spareOnRoute(state, enemy)) return '这条路须留它一命，斩它会换结局';
     if (keepWitness(state, enemy) && enemy.hp === 1) return '斩最后一妖前，先经过「证」字格';
     const distance = Math.max(Math.abs(player.x - enemy.x), Math.abs(player.y - enemy.y));
+    if (!turnSystem.hasLineOfSight(player.x, player.y, enemy.x, enemy.y)) {
+        const preview = visibleLanding(state)?.threat || state.threatPreview;
+        const flanks = preview?.attackers?.some(a => a.id === enemy.id && (a.fromX !== a.toX || a.fromY !== a.toY));
+        return flanks ? GameConfig.TEXT.SIGHT_FLANK : GameConfig.TEXT.SIGHT_BLOCKED;
+    }
     if (distance > turn.range) return `这只距你 ${distance} 格，射程 ${turn.range} 格，需靠近`;
-    if (!turnSystem.hasLineOfSight(player.x, player.y, enemy.x, enemy.y)) return '石壁挡住了这一剑，换个位置再试';
     const hits = availableHits(state, enemy);
     if (!hits) return `还差 ${enemy.defense - turn.subjugationRemaining} 降伏才能出剑`;
     const focus = turnSystem.shownStrike;

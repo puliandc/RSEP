@@ -21,18 +21,14 @@ function same(a, b) {
 }
 
 // 线条在棋子之后绘制。给落点金框、墙、人物与标价留白，连描边一起避开。
-function protectedAreas(state, landing, moves, blockedWall) {
+function protectedAreas(state, landing, moves) {
     const boxes = [];
     function protect(tile, left, top, right, bottom) {
         const { x, y } = at(tile, 0, 0);
         boxes.push([x + left, y + top, x + right, y + bottom]);
     }
     if (landing) protect(landing, -2, -2, 102, 102);
-    for (const wall of state.walls) {
-        // 试射只有两格时，墙与双方相邻。断在「遮挡」字牌两侧，留出墙边的短线。
-        if (same(blockedWall, wall)) protect(wall, 12, 12, 88, 88);
-        else protect(wall, -3, -3, 103, 103);
-    }
+    for (const wall of state.walls) protect(wall, -3, -3, 103, 103);
     for (const m of state.monsters) if (m.hp > 0) protect(m, 3, 2, 97, 99);
     protect(state.player, 6, 6, 94, 94);
     for (const tile of moves || []) protect(tile, 39, 60, 97, 97);
@@ -170,14 +166,6 @@ function drawBeam(ctx, segments, color, focus, dashed = true) {
     if (dashed && nativeDash) ctx.setLineDash([]);
 }
 
-export function drawBlockedBeam(ctx, state, from, to, moves, wall) {
-    const areas = protectedAreas(state, from, moves, wall);
-    const segments = visibleSegments(at(from, 50, 50), at(to, 50, 50), areas);
-    ctx.save();
-    drawBeam(ctx, segments, COLORS.ATTACK, false);
-    ctx.restore();
-}
-
 function drawDirection(ctx, segments, color, focus, dashed) {
     drawBeam(ctx, segments, color, focus, dashed);
     for (let i = segments.length - 1; i >= 0; i--) {
@@ -240,7 +228,7 @@ function projectedAttackers(state, tile) {
     return byTile.get(key);
 }
 
-export function drawInspection({ state, ctx }, reachable) {
+export function drawInspection({ state, ctx }, reachable, blocked) {
     const id = inspectionTarget(state);
     if (!id || state.player.isMoving || !state.threatPreview || state.practice?.finishedAt != null) return;
     const monster = state.monsters.find(m => m.id === id && m.hp > 0);
@@ -261,6 +249,13 @@ export function drawInspection({ state, ctx }, reachable) {
         if (projectedAttackers(state, tile).some(hits)) mark(tile);
     }
     ctx.setLineDash?.([]);
+    // 仅描亮实际挡住视线的石壁。红色虚线专用于妖物从可命中位置发动的攻击。
+    const wall = blocked?.[monster.y * state.grid.cols + monster.x];
+    if (wall) {
+        const { x, y } = at(wall, 6, 6);
+        ctx.strokeStyle = COLORS.SIGHT_WALL;
+        ctx.strokeRect(x, y, TILE_SIZE - 12, TILE_SIZE - 12);
+    }
     const { x, y } = at(monster, 3, 3);
     ctx.strokeStyle = GameConfig.COLORS.ACTIVE;
     ctx.lineWidth = 3;

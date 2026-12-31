@@ -5,7 +5,8 @@ import { TurnSystem } from '../../js/TurnSystem.js';
 import { GameConfig } from '../../js/GameConfig.js';
 import { LevelData } from '../../js/levels/LevelData.js';
 import { drawTurnSummary } from '../../js/render/Tactics.js';
-import { drawBlockedBeam, drawInspection, drawThreatLines } from '../../js/render/ThreatLines.js';
+import { drawInspection, drawThreatLines } from '../../js/render/ThreatLines.js';
+import { drawSight } from '../../js/render/Sight.js';
 
 const { GRID_OFFSET_X: left, GRID_OFFSET_Y: top, TILE_SIZE: size } = GameConfig;
 const tile = (x, y) => [Math.floor((x - left) / size), Math.floor((y - top) / size)];
@@ -168,22 +169,109 @@ it('异闻妖物预演从图集取同一静帧，棋格上的轻功消耗保留�
     expect(y + h).toBeLessThan(top + 2 * size + 64);
 });
 
-it.each([2, 4])('玩家与怪物相距 %i 格时，试射断在「遮挡」两侧，不加攻击数值或妖物虚影', distance => {
+it.each([2, 4])('隔墙检视相距 %i 格的妖物只描亮石壁，不画试射红线或遮挡文字', distance => {
     const state = battle();
     const view = recorder(state);
     const target = state.monsters[1];
     Object.assign(target, { x: distance, y: 5 });
     const wall = { x: distance / 2, y: 5 };
     state.walls = [wall];
-    drawBlockedBeam(view.ctx, state, state.player, target, [], wall);
-    const [before, after] = view.beams[0].path;
-    const mid = left + (wall.x + 0.5) * size;
-    expect(before[2]).toBeLessThan(mid - 32);
-    expect(after[0]).toBeGreaterThan(mid + 32);
-    expect(before[2] - before[0]).toBeGreaterThanOrEqual(10);
-    expect(after[2] - after[0]).toBeGreaterThanOrEqual(10);
+    const blocked = drawSight(view);
+    view.beams.length = 0;
+    Object.assign(state.ui, { inspectedMonsterId: target.id, inspectionUntil: Date.now() + 2600 });
+    const outline = vi.spyOn(view.ctx, 'strokeRect');
+    drawInspection(view, [], blocked);
+    expect(outline).toHaveBeenCalledWith(left + wall.x * size + 6, top + wall.y * size + 6, size - 12, size - 12);
+    expect(view.beams).toEqual([]);
     expect(view.labels).toEqual([]);
     expect(view.ghosts).toEqual([]);
+});
+
+it('枯骨林阴影内的飞头蛮兵绕墙后才命中，金箭头指向虚影，红线从虚影出发', () => {
+    const state = battle();
+    state.walls = LevelData[1].walls;
+    Object.assign(state.player, { x: 2, y: 2, hp: 1 });
+    state.monsters = [{ ...LevelData[1].monsters[0], x: 0, y: 1, hp: 1 }];
+    state.turn.goldenBellTotal = 5;
+    state.turnSystem.updateMonsterIntents();
+    const view = recorder(state);
+    const blocked = drawSight(view);
+    expect(blocked[6]).toMatchObject({ x: 1, y: 2 });
+    expect(blocked[7]).toBeNull();
+    view.beams.length = 0;
+    state.spriteAnimationManager.spriteCache.set('flying-head', new Map([['idle', [view.first]]]));
+    drawThreatLines(view);
+    expect(view.ghosts.map(g => g.at)).toEqual([[1, 1]]);
+    expect(view.routes).toHaveLength(1);
+    expect(view.beams.map(b => tile(...b.path[0]))).toEqual([[1, 1]]);
+    expect(view.beams[0].color).toBe('#ff564e');
+    expect(view.labels.map(([text]) => text)).toEqual(['攻5']);
+});
+
+it('教学第二回合出剑后，右蝎本体留在暗格，落点虚影与两条攻击线都在明处', () => {
+    const state = battle();
+    state.practice = { finishedAt: null };
+    state.stats.turnsTaken = 2;
+    state.phase = 'adventurer';
+    Object.assign(state.player, { x: 0, y: 3 });
+    Object.assign(state.monsters[0], { x: 2, y: 1, hp: 1 });
+    Object.assign(state.monsters[1], { x: 3, y: 3 });
+    Object.assign(state.turn, { goldenBellTotal: 6, footworkRemaining: 0, subjugationRemaining: 0 });
+    state.turnSystem.updateMonsterIntents();
+    const view = recorder(state);
+    const blocked = drawSight(view);
+    expect(blocked[21]).toMatchObject({ x: 1, y: 3 });
+    expect(blocked[33]).toBeNull();
+    view.beams.length = 0;
+    drawThreatLines(view);
+    expect(view.ghosts.map(g => g.at)).toEqual([[2, 0], [3, 5]]);
+    expect(view.routes).toHaveLength(2);
+    expect(view.beams.map(b => tile(...b.path[0]))).toEqual([[2, 0], [3, 5]]);
+    expect(view.labels.map(([text]) => text)).toEqual(['攻4', '攻4']);
+});
+
+it.each([true, false])('连片暗格只描外沿，斜纹避开墙和明格，支持原生虚线 %s', native => {
+    const state = battle();
+    state.grid = { rows: 1, cols: 5 };
+    state.walls = [{ x: 1, y: 0 }];
+    Object.assign(state.player, { x: 0, y: 0 });
+    state.monsters = [{ x: 4, y: 0, hp: 1 }];
+    const view = recorder(state, native);
+    const blocked = drawSight(view);
+    expect(blocked[0]).toBeNull();
+    expect(blocked[1]).toBeUndefined();
+    expect(blocked.slice(2)).toEqual(Array(3).fill(state.walls[0]));
+    const stripes = view.beams[0].path;
+    expect(stripes.length).toBeGreaterThan(0);
+    expect(stripes.every(([x, y, u, v]) => x >= left + 2 * size && u > x && v < y)).toBe(true);
+    const edges = view.beams.at(-1).path;
+    expect(edges.length).toBe(native ? 8 : 40);
+    for (const [x, y, u, v] of edges) {
+        if (x === u) expect([left + 2 * size, left + 5 * size]).toContain(x);
+        else expect(y === v && (y === top || y === top + size)).toBe(true);
+    }
+    if (native) expect(view.ctx.setLineDash).toHaveBeenCalledWith([12, 8]);
+});
+
+it('视野覆盖射程外，金框预览和换骰复用脚下视野，换位或换图才重算', () => {
+    const state = battle();
+    Object.assign(state.player, { x: 0, y: 4 });
+    const view = recorder(state);
+    const rays = vi.spyOn(state.turnSystem, 'firstBlockingWall');
+    const start = drawSight(view);
+    expect(start[1 * 6 + 2]).toMatchObject({ x: 1, y: 3 });
+    expect(state.turn.range).toBe(2);
+    const count = rays.mock.calls.length;
+    state.turnSystem.plannedLanding = { x: 0, y: 3 };
+    state.turn.range = 4;
+    expect(drawSight(view)).toBe(start);
+    expect(rays).toHaveBeenCalledTimes(count);
+    state.player.y = 3;
+    const moved = drawSight(view);
+    expect(moved[1 * 6 + 2]).toBeNull();
+    expect(moved[3 * 6 + 3]).toMatchObject({ x: 1, y: 3 });
+    state.walls = [];
+    expect(drawSight(view)[3 * 6 + 3]).toBeNull();
 });
 
 it('原地出招不加虚影，角色移动、非战斗阶段、结束教学或无攻击时不留旧虚线', () => {
@@ -253,7 +341,7 @@ it('检视结束时原地选框与相连的强调线一起消失，再评估重�
 it.each([
     [2, 2, [3, 4, 5], 5, 3, 'm1', 'm2', 4],
     [5, 3, [3, 5, 5], 2, 5, 'm3', 'm1', 5]
-])('第 %i 层长按远处同名妖物只说它的距离，松开后才重新提示近处目标',
+])('第 %i 层长按远处同名妖物只说明它的遮挡或距离，松开后才重新提示近处目标',
     (level, attack, dice, x, y, near, far, distance) => {
         const floor = LevelData[level - 1];
         const state = battle();
@@ -278,7 +366,8 @@ it.each([
             return output[1];
         };
         Object.assign(state.ui, { inspectedMonsterId: far, inspectionUntil: Date.now() + 2600 });
-        expect(read()).toContain(`这只距你 ${distance} 格，射程 2 格`);
+        if (level === 2) expect(read()).toBe(GameConfig.TEXT.SIGHT_BLOCKED);
+        else expect(read()).toContain(`这只距你 ${distance} 格，射程 2 格`);
         expect(rules.attackMonster(far)).toBe(false);
         state.ui.inspectedMonsterId = near;
         expect(read()).toMatch(/出 1 剑/);
@@ -287,7 +376,7 @@ it.each([
         if (level === 2) {
             Object.assign(state.ui, { inspectedMonsterId: far, inspectionUntil: Date.now() + 2600 });
             state.turn.range = distance;
-            expect(read()).toContain('石壁');
+            expect(read()).toBe(GameConfig.TEXT.SIGHT_BLOCKED);
             expect(rules.attackMonster(far)).toBe(false);
         }
     });

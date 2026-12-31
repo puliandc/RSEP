@@ -207,7 +207,7 @@ describe('一键试配的守位与进攻', () => {
         const { state } = rules;
         Object.assign(state.player, { x: 5, y: 5, baseSpeed: 4, baseAttack: 4, baseDefense: 5 });
         Object.assign(state.monsters[0], { x: 3, y: 3 });
-        Object.assign(state.monsters[1], { x: 3, y: 4 });
+        Object.assign(state.monsters[1], { x: 3, y: 5 });
         state.monsters[2].hp = 0;
         rules.autoAssignDice();
         expect(rules.shownStrike).toMatchObject({ beforeMove: true, hits: 2, afterLoss: 0 });

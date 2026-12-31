@@ -102,7 +102,7 @@ describe('拔剑后的进攻提示', () => {
         expect(view.text()).toContain('原配免伤');
     });
 
-    it('正在走攻的金标不等于原地可斩，走过证格前也不会把目标改标为留', () => {
+    it('走攻预演只留盾牌，走过证格后才标为可斩', () => {
         const view = screen();
         const { state, ctx } = view;
         const monster = { hp: 1, defense: 4, id: 'm1' };
@@ -113,13 +113,12 @@ describe('拔剑后的进攻提示', () => {
         });
         state.turnSystem.strikeCue = { monster, tile, tier: 2, hits: 1 };
         const draw = (...args) => Renderer.prototype.drawMonsterStatus.call({ ctx, state }, monster, 75, 180, ...args);
-        draw(0, true);
-        expect(view.text()).toContain('走斩');
-        expect(view.text()).not.toContain('留');
+        draw(0);
+        expect(view.text()).toBe('4');
         state.selectedTile = null;
         state.evidence.taken = true;
         view.lines.length = 0;
-        draw(1, false);
+        draw(1);
         expect(view.text()).toBe('斩');
     });
 });
@@ -335,11 +334,11 @@ it('末龙残局沿金框显示下轮免伤所需最高面。改走别格不保�
     state.turnSystem.autoAssignDice();
     drawActionStrip(view, layout);
     expect(view.text()).toContain('下轮避伤');
-    expect(view.text()).toContain('4→3');
+    expect(view.text()).toContain('4→1');
     state.turnSystem.setLandingPreview(null);
     view.lines.length = 0;
     drawActionStrip(view, layout);
-    expect(view.text()).not.toContain('4→3');
+    expect(view.text()).not.toContain('4→1');
 });
 
 it.each(['school_win', 'school_lost'])('试招 %s 在最后一剑和结算页之间不提示阶梯或继续赶路', phase => {

@@ -3,10 +3,11 @@ import { expect, it } from 'vitest';
 import Main from '../../js/main.js';
 import { GameState } from '../../js/GameState.js';
 import { LevelData } from '../../js/levels/LevelData.js';
-import { newPractice, practiceAllows } from '../../js/Practice.js';
+import { newPractice, practiceAllows, practiceHint } from '../../js/Practice.js';
 import { newSchoolTrial } from '../../js/SchoolTrials.js';
 import { TurnSystem } from '../../js/TurnSystem.js';
 import { Renderer } from '../../js/render/Renderer.js';
+import { drawPracticeFocus } from '../../js/render/PracticeOverlay.js';
 import { drawHelpModal } from '../../js/render/ScreenOverlays.js';
 
 // 同一批槽组件跨回合复用，只记录正式画布布局中的文字。
@@ -43,8 +44,59 @@ function scene(showShortcuts = false) {
         drawHelpModal(view, helpModal);
         return text.map(t => t.value).join('\n');
     }
-    return { state, rules, readSlots, help, text };
+    return { state, rules, readSlots, help, text, view };
 }
+
+it('第二轮沿原路线绕墙出剑，再看右蝎移到虚影处反击，说明只在操作栏出现一次', () => {
+    const { state, rules, readSlots, text, view } = scene();
+    const { player, monsters: [upper, right] } = state;
+    const { skillButton } = state.ui.layout;
+    function moveUp() {
+        expect(rules.beginAdventurerPhase()).toBe(true);
+        const next = rules.findPathTo(player.x, player.y - 1);
+        expect(rules.spendFootwork(next.cost)).toBe(true);
+        player.y = next.y;
+        rules.updateMonsterIntents();
+    }
+    function checkTip(target, reason) {
+        const next = practiceHint(state);
+        expect(next.target).toBe(target);
+        expect(next.reason).toMatch(reason);
+        readSlots();
+        const lines = text.filter(t => t.value === next.action || t.value === next.reason);
+        expect(lines.map(t => t.value)).toEqual([next.action, next.reason]);
+        expect(lines.every(t => t.y > skillButton.y && t.y < skillButton.y + skillButton.h)).toBe(true);
+        text.length = 0;
+        drawPracticeFocus(view, next);
+        expect(text).toEqual([]);
+        expect(state.ui.dialog).toBeNull();
+    }
+    ['goldenBell', 'subjugation', 'footwork'].forEach((slot, i) => rules.assignDieToSlot(state.energyDice[i].id, slot));
+    moveUp();
+    rules.executeEndTurn();
+    state.rollEndTime = 0;
+    rules.update();
+    rules.autoAssignDice();
+    expect(player).toMatchObject({ x: 0, y: 4 });
+    expect(upper).toMatchObject({ x: 2, y: 1 });
+    expect(rules.hasLineOfSight(0, 4, 2, 1)).toBe(false);
+    expect(rules.hasLineOfSight(2, 1, 0, 4)).toBe(false);
+    checkTip('tile:0,3', /阴影.*隔墙.*双方/);
+    moveUp();
+    expect(rules.hasLineOfSight(0, 3, 2, 1)).toBe(true);
+    expect(rules.getMonstersInRange()).toContain(upper);
+    checkTip('tile:2,1', /视线.*2 格射程/);
+    expect(rules.attackMonster(upper.id)).toBe(true);
+    expect(right).toMatchObject({ x: 3, y: 3 });
+    expect(rules.hasLineOfSight(3, 3, 0, 3)).toBe(false);
+    const threat = state.threatPreview.attackers.find(m => m.id === right.id);
+    expect(threat).toMatchObject({ toX: 3, toY: 5, attack: 4 });
+    checkTip('end', /绕.*墙.*虚影/);
+    rules.executeEndTurn();
+    expect(right).toMatchObject({ x: threat.toX, y: threat.toY });
+    expect(rules.hasLineOfSight(3, 5, 0, 3)).toBe(true);
+    expect(player.hp).toBe(5);
+});
 
 it('教学只占棋盘下的一张浮窗，长按看妖物时暂时让位，保留右上退出', () => {
     const { state, readSlots, text } = scene();
@@ -136,6 +188,8 @@ it('秘典解释首轮锁骰、后两轮求助和练习的胜利条件，回主�
     state.practice = null;
     const normal = help();
     expect(normal).toMatch(/一键配骰.*有备选.*切换/);
+    expect(normal).toMatch(/妖物会绕墙.*虚影/);
+    expect(normal).toMatch(/阴影.*隔墙.*双方/);
     expect(normal).toContain('点关名');
     expect(normal).not.toContain('试配一次');
     state.debug = true;

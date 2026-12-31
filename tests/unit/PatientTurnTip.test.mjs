@@ -147,8 +147,8 @@ it('鬼门关 1 道行被三魈围困，换位都致命且留骰无用时只提�
     expect(state.player.hp).toBe(1);
 });
 
-it.each([[5, 5], [6, 7]])('鬼门关仅余 1 道行，轻功骰 %i 可走攻但攻后无处避伤，先提醒退路', (die, count) => {
-    const state = opening(11, [die, 3, 5], { baseAttack: 2, x: 3, y: 2, hp: 1 },
+it('鬼门关仅余 1 道行，轻功骰 5 可走攻但攻后无处避伤，先提醒退路', () => {
+    const state = opening(11, [5, 3, 5], { baseAttack: 2, x: 3, y: 2, hp: 1 },
         [[1, 4, 2], [3, 4, 5], [4, 4, 5]]);
     const rules = state.turnSystem;
     expect(state.selectedTile).toBeFalsy();
@@ -156,7 +156,7 @@ it.each([[5, 5], [6, 7]])('鬼门关仅余 1 道行，轻功骰 %i 可走攻但�
     expect(state.threatPreview.predictedDamage).toBe(0);
     expect(state.turn.subjugationRemaining).toBe(7);
     const moves = rules.getReachableTiles().filter(tile => rules.getMonstersInRange(tile).length);
-    expect(moves).toHaveLength(count);
+    expect(moves).toHaveLength(4);
     for (const tile of moves) {
         // 各妖至少两点血，一剑不能改变占位。核对整条退路，不只看出剑格的预伤。
         const left = state.turn.footworkRemaining - tile.cost;
@@ -165,6 +165,17 @@ it.each([[5, 5], [6, 7]])('鬼门关仅余 1 道行，轻功骰 %i 可走攻但�
         }
     }
     expect(tip(state)).toEqual(['可走攻，先看退路', '原地收剑免伤']);
+});
+
+it('鬼门关同一站位，轻功骰 6 可绕墙引敌，留出下轮最小骰退路', () => {
+    const state = opening(11, [6, 3, 5], { baseAttack: 2, x: 3, y: 2, hp: 1 },
+        [[1, 4, 2], [3, 4, 5], [4, 4, 5]]);
+    expect(state.selectedTile).toMatchObject({ x: 5, y: 0, cost: 7, threat: { predictedDamage: 0 } });
+    walk(state);
+    const rules = state.turnSystem;
+    expect(rules.executeEndTurn()).toBe(true);
+    expect(state.player.hp).toBe(1);
+    expect(rules.findReachableTiles(2).some(tile => !rules.calculateThreatPreview(1, tile).totalAttack)).toBe(true);
 });
 
 it('满骰能走攻但无法生还的已知僵局，行动阶段保留进退门槛', () => {

@@ -58,9 +58,9 @@ it('山魈岭 #30 第17手仍首推原地免伤，主动切到攻势才显示退
 });
 
 it.each([
-    { dice: [6, 5, 1], x: 3, attack: true },
-    { dice: [1, 1, 1], x: 5, attack: false }
-])('出剑后退一格仍损2，下手 $dice 可斩或可藏', ({ dice, x, attack }) => {
+    { dice: [6, 5, 1], attack: true },
+    { dice: [1, 1, 1], attack: false }
+])('出剑后退一格仍损2，下手 $dice 可斩或可藏', ({ dice, attack }) => {
     const { game, rules, state, foe, suggest } = hill();
     suggest();
     rules.autoAssignDice();
@@ -77,12 +77,14 @@ it.each([
     expect(state.turn.footworkRemaining).toBe(1);
     expect(rules.executeEndTurn()).toBe(true);
     expect(state.player).toMatchObject({ hp: 3, x: 4, y: 4 });
-    expect(foe).toMatchObject({ hp: 1, x: 3, y: 2 });
+    // 山魈要先绕墙到 (2,2) 才能反击，下轮可以原地还手。
+    expect(foe).toMatchObject({ hp: 1, x: 2, y: 2 });
     const plan = suggest(dice);
-    expect(plan.primaryLanding).toMatchObject({ x, y: 4, cost: 2 });
+    if (attack) expect(plan.primaryLanding).toBeNull();
+    else expect(plan.primaryLanding).toMatchObject({ x: 5, y: 4, cost: 2 });
     game.beginAction();
-    game.handleTileClick(x, 4);
-    if (attack) game.handleTileClick(3, 2);
+    if (attack) game.handleTileClick(foe.x, foe.y);
+    else game.handleTileClick(5, 4);
     expect(foe.hp).toBe(attack ? 0 : 1);
     expect(state.threatPreview.predictedDamage).toBe(0);
 });
@@ -101,7 +103,7 @@ it('半退后下手的216种骰面均可保命，停在出剑处则全1无处避
     const { state, rules, foe, suggest } = hill();
     Object.assign(state.player, { x: 4, hp: 3 });
     state.turn.waitRounds = 0;
-    foe.hp = 1;
+    Object.assign(foe, { hp: 1, x: 2 });
     let slain = 0;
     for (let n = 0; n < 216; n++) {
         rules.setLandingPreview(null);
@@ -112,6 +114,7 @@ it('半退后下手的216种骰面均可保命，停在出剑处则全1无处避
     }
     expect(slain).toBe(152);
     state.player.x = 3;
+    foe.x = 3;
     rules.setLandingPreview(null);
     expect(suggest([1, 1, 1]).primaryLoss).toBeGreaterThan(0);
 });
@@ -133,7 +136,7 @@ it('未等骰、道行不足、还差多剑、已有秘术和其他玩法均不�
     }
 });
 
-it('余步不足、已有全退免伤路线或半退会引来追击时，保留原建议', () => {
+it('余步不足、已有全退免伤路线或余步不够退回掩体时，保留原建议', () => {
     const { state, suggest } = hill();
     const short = suggest([3, 2, 5]).strike;
     expect(short).toMatchObject({ budget: 4, tile: { cost: 4 }, afterLoss: 2 });
@@ -147,7 +150,7 @@ it('余步不足、已有全退免伤路线或半退会引来追击时，保留�
     Object.assign(other.state.player, { x: 3, y: 4 });
     Object.assign(other.foe, { x: 2, y: 2 });
     const { strike } = other.suggest();
-    expect(strike).toMatchObject({ tile: { x: 1, y: 4 }, afterLoss: 2 });
+    expect(strike).toMatchObject({ tile: { x: 1, y: 3, cost: 5 }, afterLoss: 2 });
     expect(other.rules.calculateThreatPreview(null, { x: 2, y: 4 }).stationary).toBe(false);
     expect(strike.retreat).toBeUndefined();
 });

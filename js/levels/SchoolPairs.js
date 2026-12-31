@@ -35,6 +35,7 @@ const firstPairs = [
         underleaf: ['罗盘忽然一歪，蝎子不见了。', '「在这儿呢，夹在书里当蝎签。」'],
         id: 2, name: '慢一手', question: '同样能重投，谁要忍过第一轮？',
         floor: 3, hp: 2, rolls: [[5, 2, 1], [1, 2, 3], [1, 2, 2]],
+        walls: [{ x: 4, y: 1 }, { x: 2, y: 3 }, { x: 4, y: 3 }],
         rerolls: [[5, 3, 3], [5, 5, 3], [6, 4, 1]],
         monsters: [['dragon', 0, 1, 1], ['giantScorpion', 0, 0, 1]],
         routes: {
@@ -145,7 +146,7 @@ const firstPairs = [
         underleaf: ['那脑袋贴着墙，忽然打了个喷嚏。', '「我替他擤了鼻子。符还要吗？」'],
         id: 6, name: '墙边一线', question: '符能打远，却穿不过墙，如何出手？',
         floor: 3, hp: 3, playerStart: { x: 2, y: 5 },
-        walls: [{ x: 2, y: 4 }, { x: 1, y: 2 }, { x: 4, y: 3 }],
+        walls: [{ x: 2, y: 3 }, { x: 1, y: 2 }, { x: 4, y: 3 }],
         rolls: [[3, 3, 2], [5, 4, 2]], rerolls: [[4, 3, 3], [5, 6, 3]],
         monsters: [['flyingHead', 3, 0, 1], ['guardian', 0, 5, 1]],
         routes: {
@@ -254,7 +255,7 @@ const firstPairs = [
     {
         underleaf: ['纸缝里塞进两枚钱，少顷退回一枚。', '「回来是顺风，算半价。」'],
         id: 10, name: '两格之遥', question: '若把符箓留到下轮，能省下几格路？',
-        floor: 3, hp: 2, walls: [{ x: 0, y: 3 }, { x: 3, y: 4 }, { x: 4, y: 1 }],
+        floor: 3, hp: 2, walls: [{ x: 0, y: 3 }, { x: 4, y: 1 }],
         rolls: [[2, 2, 1], [4, 2, 1]], rerolls: [[6, 4, 1], [3, 2, 1]],
         monsters: [['dragon', 3, 0, 1], ['lantern', 2, 5, 1]],
         routes: {
@@ -315,13 +316,13 @@ const firstPairs = [
         monsters: [['guardian', 4, 2, 2], ['lantern', 3, 2, 1]],
         routes: {
             swordMaster: {
-                hints: ['斜走刺灯，七点轻功能剩四点', '金骰破甲，剑后斜退到最下行', '石将已追来，四点骰正好破甲'],
+                hints: ['斜走刺灯，七点轻功能剩四点', '金骰破甲，剑后斜退到最下行', '左移一格绕开墙，四点骰破甲'],
                 voice: '我斜退一步。哎哟，踩着谁的鞋了？',
                 lesson: '走过也能凝骰，别把轻功全花完。',
                 solution: [
                     { skill: true, dice: [6, 2, 1, 0], steps: [{ x: 1, y: 4 }, { attack: 'm2' }] },
                     { skill: false, dice: [2, 4, 1, 0], steps: [{ attack: 'm1' }, { x: 2, y: 5 }] },
-                    { skill: false, dice: [4, 4, 1, 0], steps: [{ attack: 'm1' }] }
+                    { skill: false, dice: [4, 4, 1, 0], steps: [{ x: 1, y: 5 }, { attack: 'm1' }] }
                 ]
             },
             xingtianWarrior: {

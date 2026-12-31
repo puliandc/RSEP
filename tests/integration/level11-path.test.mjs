@@ -91,7 +91,7 @@ it.each(Object.keys(ClassData))('鬼门关 · %s 初始属性仅 4 道行，无�
     expect(state.phase).toBe('between_levels');
 });
 
-it('第二手先刺再退，上一格还会损4，上两格借墙免伤', () => {
+it('第二手先刺再退，上一格还会损2，上两格借墙免伤', () => {
     const { game, state, begin, move } = setup('swordMaster', 6, 3, 2);
     begin([2, 4, 6]);
     move([1, 4]);
@@ -102,7 +102,7 @@ it('第二手先刺再退，上一格还会损4，上两格借墙免伤', () => 
     begin([3, 4, 1]);
     expect(game.turnSystem.attackMonster('m1')).toBe(true);
     move([1, 3]);
-    expect(state.threatPreview.predictedDamage).toBe(4);
+    expect(state.threatPreview.predictedDamage).toBe(2);
     move([1, 2]);
     expect(state.threatPreview.totalAttack).toBe(0);
     game.turnSystem.executeEndTurn();

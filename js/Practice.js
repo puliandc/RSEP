@@ -17,6 +17,15 @@ function hint(target, action, reason) {
     return { target, action, reason };
 }
 
+// 第二回合沿原路线看遮挡变化，只在战斗操作栏提示。棋盘上的金框仍指向实际可点的位置。
+function sightHint(target, action, reason) {
+    return { target, action, reason, inline: true };
+}
+
+function corner(step, shortcuts) {
+    return sightHint(step, shortcuts ? '点青格或按 ↑ 绕开墙角' : '点上方青格，绕开墙角', text.SIGHT.blocked);
+}
+
 function swapHint(ui, die, destination, goal) {
     const slots = { footwork: '轻功', subjugation: '降伏', goldenBell: '护体' };
     const held = (ui.draggingDiceId || ui.selectedDiceId) === die.id;
@@ -85,13 +94,17 @@ export function practiceHint(state, shortcuts = false) {
         if (allocation) return allocation;
         if (round === 1) return hint('choice', shortcuts ? '按 ↑ 或 →，找出免伤的青格' : '点一个青格，找出免伤的位置',
             '直接走过去，走错可以点「返回起点」');
-        const reason = round === 2 ? '轻功 2 走一步，降伏 4 斩一剑' : '斩后合击降到 4，护体 5 能免伤';
-        return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : '点金框向上走一格，靠近蝎子', reason);
+        if (round === 2) return corner(step, shortcuts);
+        return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : '点金框向上走一格，靠近蝎子', '斩后合击降到 4，护体 5 能免伤');
     }
     if (phase !== 'adventurer') {
+        if (round === 2) return sightHint(null, '群妖行动中', '合击 8 ÷ 护体 6，舍去小数损 1 点');
         return hint(null, '群妖行动中', '妖物先移动，再把能命中的攻击相加');
     }
-    if (state.ui.strikeOnArrival) return hint(null, '已锁定蝎子，落地出剑', '只出一剑，走完再扣降伏');
+    if (state.ui.strikeOnArrival) {
+        const pending = round === 2 ? sightHint : hint;
+        return pending(null, '已锁定蝎子，落地出剑', '只出一剑，走完再扣降伏');
+    }
     const attackReady = player.y === y && round > 1 && scorpion?.hp > 3 - round;
     if (player.isMoving && !attackReady) return hint(null, '移步中', '直走一格耗 2 点轻功，斜走耗 3 点');
     if (round === 1 && player.x === 1) {
@@ -100,16 +113,18 @@ export function practiceHint(state, shortcuts = false) {
             `合击 ${totalAttack} 高于护体 ${defense}，仍损 ${predictedDamage} 点道行`);
     }
     if (player.y !== y) {
+        if (round === 2) return corner(step, shortcuts);
         return hint(step, shortcuts ? '点金框格或按 ↑ 走一步' : '向上走一格，靠近蝎子',
             round === 1 ? '点青格移动，直走耗 2，斜走耗 3' : '射程是 2 格，斜向也能出剑');
     }
     if (attackReady) {
-        const attack = round === 2 ? '点金框里的蝎子，出第一剑' : '再点这只蝎子，斩断合击';
-        return hint(`tile:${scorpion.x},${scorpion.y}`, shortcuts ? '点金框蝎子或按 Enter 出剑' : attack,
-            round === 2 ? '出一剑耗 4 点降伏，削去 1 点血' : '它倒下就不能还手，合击会从 8 降到 4');
+        const target = `tile:${scorpion.x},${scorpion.y}`;
+        const key = shortcuts && '点金框蝎子或按 Enter 出剑';
+        if (round === 2) return sightHint(target, key || '点金框里的蝎子，出第一剑', text.SIGHT.clear);
+        return hint(target, key || '再点这只蝎子，斩断合击', '它倒下就不能还手，合击会从 8 降到 4');
     }
     return round === 1 ? hint('end', '点「结束回合」，看蝎子行动', '合击 4 低于护体 7，这回合不损道行')
-        : hint('end', '点「结束回合」', '合击 8 ÷ 护体 6，舍去小数损 1 点');
+        : sightHint('end', '点「结束回合」，看右边的蝎子', text.SIGHT.counter);
 }
 
 export function practiceAllows(state, token) {

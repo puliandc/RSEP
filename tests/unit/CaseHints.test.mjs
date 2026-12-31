@@ -40,11 +40,15 @@ it('每层原地、近印两处的收剑合击及可攻目标与真实回合预�
 it('择派页首关的候敌、走位和出剑建议与初始站位相符', () => {
     const wait = [3, 8, 17, 19, 22, 27, 28, 36, 47];
     const dodge = [1, 9, 10, 14, 15, 18, 21, 23, 26, 48];
-    const onSeal = [2, 4, 11, 12, 13, 25, 30, 34, 35, 41, 43, 44];
+    const onSeal = [2, 4, 11, 13, 25, 30, 34, 35, 41, 44];
     for (let id = 1; id <= 48; id++) {
         const board = getCaseBoard(id, 1);
         const { here, there, cost } = firstExchange(id, board);
         const why = id + ' ' + board.subtitle;
+        if (id === 12 || id === 43) {
+            assert.equal(there.targets.length, 0, why);
+            assert.deepEqual(there.attackers.map(m => m.type), ['fox'], why);
+        }
         if (wait.includes(id)) assert.equal(here.power, 0, why);
         if (dodge.includes(id)) assert.equal(there.power, 0, why);
         if (onSeal.includes(id)) assert.ok(there.targets.length, why);
@@ -139,7 +143,7 @@ it('斜阳票亭首轮能按提示借袖印，第二轮恰好够到纸人', () =
     assert.equal(state.player.hp, 6);
     begin();
     assert.equal(state.turn.range, 3);
-    assert.deepEqual(system.getMonstersInRange().map(m => m.name), ['纸人']);
+    assert.deepEqual(system.getMonstersInRange().map(m => m.name), ['飞头蛮兵', '纸人']);
     state.turn.range = 2;
-    assert.deepEqual(system.getMonstersInRange(), []);
+    assert.deepEqual(system.getMonstersInRange().map(m => m.name), ['飞头蛮兵']);
 });

@@ -61,6 +61,12 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
         [8, 11, [3, 3, 5, 4], '山魈破防，至少1颗≥4点约88%', 2]
     ])('第 %i 案第 %i 层，配骰前后保留原目标的骰面概率和另一个免伤目标', (id, floor, stats, target, hits) => {
         const state = encounter(id, floor, stats);
+        if (id === 8) {
+            // 纸人从墙后走出，主角也向下走一格。
+            state.player.y = 1;
+            state.monsters[2].y = 3;
+            state.turnSystem.updateMonsterIntents();
+        }
         const route = new RegExp('走金框攻纸人' + hits + '剑免伤');
         expect(checkOffer(state, target, route).detail).toContain('试配');
         state.turnSystem.autoAssignDice();
@@ -88,7 +94,7 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
     });
 
     it('符骰仍留在射程槽，按两颗余骰试配，不把借符说成普通攻势', () => {
-        const state = encounter(1, 5, [2, 1, 3, 3]);
+        const state = encounter(6, 6, [2, 1, 3, 3]);
         state.player.class = 'maoshanDaoist';
         const rules = state.turnSystem;
         expect(rules.assignDieToSlot('d3', 'range')).toBe(true);
@@ -113,8 +119,8 @@ describe('重投目标未破防，现骰另有免伤攻势', () => {
     });
 
     it('检视较硬的敌人后仍提醒原地先出剑再撤步', () => {
-        const state = encounter(20, 6, [2, 1, 3, 4]);
-        state.ui.inspectedMonsterId = 'm2';
+        const state = encounter(39, 11, [2, 1, 3, 4]);
+        state.ui.inspectedMonsterId = 'm1';
         checkOffer(state, '巨型蝎子破防，至少1颗≥3点约96%', /先攻纸人1剑再退免伤/);
         state.turnSystem.autoAssignDice();
         expect(state.turnSystem.shownStrike.beforeMove).toBe(true);

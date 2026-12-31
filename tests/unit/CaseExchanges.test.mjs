@@ -33,7 +33,7 @@ const encounters = [
         old: [['flyingHead', 4, 3, 3], ['fox', 5, 1, 3], ['lantern', 5, 4, 3]]
     },
     {
-        id: 33, floor: 3, dice: [1, 2, 5], steps: ['m1', '印'], power: [5, 5, 5], next: { attack: 1 },
+        id: 33, floor: 3, dice: [1, 2, 5], steps: ['印'], power: [5, 5, 5], next: { attack: 1 },
         old: [['flyingHead', 5, 2, 3], ['paper', 0, 3, 2], ['fox', 3, 0, 3]]
     },
     {
@@ -58,7 +58,7 @@ const encounters = [
         old: [['guardian', 2, 5, 6], ['paper', 0, 1, 3], ['fox', 5, 2, 4]]
     },
     {
-        id: 40, floor: 6, dice: [1, 2, 6], steps: ['印', 'm3'], power: [5, 8, 8], guard: 1, loss: 1,
+        id: 40, floor: 6, dice: [1, 2, 6], steps: ['印', 'm1'], power: [5, 8, 8], guard: 1, loss: 1,
         old: [['flyingHead', 5, 3, 3], ['paper', 0, 2, 2], ['lantern', 2, 5, 3]]
     },
     {

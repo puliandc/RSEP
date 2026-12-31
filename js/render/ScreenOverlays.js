@@ -57,10 +57,13 @@ function dialogText(state) {
         case 'missLamp':
             return ['还差一步守灯', '这是末回合，没站上灯就收剑会判负。', '轻功还够。点灯格走过去，再核对预伤。', '继续行动', '仍然结束'];
         case 'lethal': {
-            const { totalAttack, defense, predictedDamage } = state.threatPreview;
+            const { totalAttack, defense, predictedDamage, attackers } = state.threatPreview;
+            const { player, turnSystem } = state;
+            const flank = attackers?.find(a => turnSystem?.firstBlockingWall(player.x, player.y, a.fromX, a.fromY));
             return ['现在结束回合会倒下', `合击 ${totalAttack} ÷ 护体 ${defense}，将损 ${predictedDamage} 点道行。`,
                 state.selectedTile ? '尚未走到金框位置，预演不会自动移动。'
-                    : `当前只剩 ${state.player.hp} 点道行。可返回查看战局。`,
+                    : flank ? `${flank.name}${GameConfig.TEXT.FLANK_DAMAGE}，你只剩 ${player.hp} 点道行。`
+                        : `当前只剩 ${player.hp} 点道行。可返回查看战局。`,
                 '继续行动', '仍然结束'];
         }
         case 'blood':
@@ -194,8 +197,8 @@ export function drawTitleScreen(renderer, titleLayout) {
 
 const rules = [
     ['先配三骰', '点骰子再点属性槽，也能拖动互换。', '一键配骰有备选时，再点可切换。', '出剑前返回起点，可以重新配骰。'],
-    ['再走位', '未配齐可预演，配齐后点青格移动。', '长按妖物查详情。直走耗 2，斜走耗 3。', '金箭头指向妖物虚影，虚线上标攻击力。'],
-    ['出剑破防', '盾牌数字是防御，每剑消耗等量降伏。', '射程内无遮挡才能出剑，一剑减一格血。', '出剑后返回，只退到最近出剑的位置。'],
+    ['再走位', '配齐前可预演，配齐后点青格移动。', '直走耗 2，斜走耗 3。长按妖物查详情。', '妖物会绕墙。金箭头指向虚影，虚线标攻击力。'],
+    ['出剑破防', '阴影表示隔墙，双方都打不到对方。', '射程内无遮挡，一剑按盾牌数字扣降伏。', '每剑减一格血，返回只退到最近出剑处。'],
     ['结束回合', '妖物先移动再合击。合击÷护体，舍去小数。', '合击 8、护体 5，损 1 点道行。护体 9 则免伤。', '清场可点前往阶梯。点关名重看提示。']
 ];
 

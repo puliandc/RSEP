@@ -22,16 +22,16 @@ const alternateRoutes = [
         hp: 1,
         route: [
             { skill: false, dice: [0, 6, 3, 2], steps: [{ attack: 'm3' }, { attack: 'm2' }] },
-            { skill: false, dice: [3, 4, 5, 0], steps: [{ attack: 'm3' }, { x: 0, y: 3 }] },
+            { skill: false, dice: [5, 4, 3, 0], steps: [{ attack: 'm3' }, { x: 0, y: 3 }] },
             { skill: false, dice: [2, 3, 3, 0], steps: [{ attack: 'm3' }] },
-            { skill: false, dice: [1, 4, 3, 0], steps: [{ x: 0, y: 2 }, { attack: 'm1' }] }
+            { skill: false, dice: [1, 4, 3, 0], steps: [{ attack: 'm1' }] }
         ]
     },
     {
         id: 22, classId: 'swordMaster',
         hp: 1,
         route: [
-            { skill: false, dice: [2, 4, 6, 0], steps: [{ attack: 'm1' }] },
+            { skill: false, dice: [2, 4, 6, 0], steps: [{ x: 2, y: 3 }, { attack: 'm1' }] },
             { skill: true, dice: [3, 4, 5, 0], steps: [{ attack: 'm3' }] },
             { skill: false, dice: [4, 6, 3, 0], steps: [{ attack: 'm2' }] },
             { skill: false, dice: [3, 6, 4, 0], steps: [{ attack: 'm2' }] }

@@ -131,8 +131,8 @@ it('多妖隔墙免伤走近；改用手选落点或守势时不残留绕行说�
     Object.assign(state.monsters[0], { x: 2, y: 3, hp: 5 });
     Object.assign(state.monsters[1], { x: 4, y: 3, hp: 3 });
     const plan = suggest();
-    expect(plan.detour).toEqual({ before: 10, after: 8 });
-    expect(tip()[1]).toContain('10→8');
+    expect(plan.detour).toEqual({ before: 11, after: 9 });
+    expect(tip()[1]).toContain('11→9');
     expect(suggest().alternateIntent).toBe('guard');
     expect(rules.plannedLanding).toBeNull();
     suggest();
@@ -140,7 +140,7 @@ it('多妖隔墙免伤走近；改用手选落点或守势时不残留绕行说�
     expect(manual).toBeDefined();
     rules.setLandingPreview(manual);
     expect(rules.plannedLanding.detour).toBeUndefined();
-    expect(tip()[1]).not.toContain('10→8');
+    expect(tip()[1]).not.toContain('11→9');
 });
 
 it('一地两条路，向左上绕开横墙，向右走钟印，下轮分别按实走位置结算', () => {
@@ -177,7 +177,7 @@ it('两只山魈卡在同一堵墙后，连续两轮未动才推荐错开合击�
     }
     expect(state.turn.waitRounds).toBe(2);
     expect(suggest().primaryStrike).toMatchObject({
-        tile: { x: 1, y: 4 }, hits: 1, trade: true, afterLoss: 1, incoming: 7
+        tile: { x: 0, y: 4 }, hits: 1, trade: true, afterLoss: 1, incoming: 7
     });
     expect(tip()[1]).toContain('损1');
     suggest();
@@ -397,11 +397,31 @@ it('只够走到下一手会被打的诱敌格时，不能把它当成安全掩�
     expect(state.threatPreview.totalAttack).toBe(7);
 });
 
-it('异闻隔墙等满四轮才绕到侧翼，引动山魈后能沿掩体走近', () => {
-    const { state, rules, suggest, play } = start(23, 7, [1, 4, 2, 3], [[2, 6, 6]]);
+function flank() {
+    const scene = start(23, 7, [1, 4, 2, 3], [[2, 6, 6]]);
+    const { state } = scene;
     Object.assign(state.player, { x: 4, y: 2 });
     Object.assign(state.monsters[0], { x: 2, y: 4, hp: 5 });
     state.monsters.slice(1).forEach(m => m.hp = 0);
+    return scene;
+}
+
+it('山魈可以从下方绕出墙角时，等两轮即可引到射程内，留好一步退路', () => {
+    const { state, rules, suggest, play } = flank();
+    state.turn.waitRounds = 2;
+    rules.updateMonsterIntents();
+    expect(suggest()).toMatchObject({
+        primaryLanding: { x: 4, y: 3, cost: 2 }, primaryLoss: 0, pursuit: { moving: true, after: 0, escape: 1 }
+    });
+    play();
+    expect(state.monsters[0]).toMatchObject({ x: 2, y: 5 });
+    expect(rules.getMonstersInRange()).toContain(state.monsters[0]);
+    expect(rules.calculateThreatPreview(1, { x: 4, y: 2 }).totalAttack).toBe(0);
+});
+
+it('封住下方绕行位后，隔墙等满四轮才绕到侧翼，引动山魈后能沿掩体走近', () => {
+    const { state, rules, suggest, play } = flank();
+    state.walls = [...state.walls, { x: 2, y: 5 }];
     state.turn.waitRounds = 3;
     rules.updateMonsterIntents();
     expect(suggest().pursuit).toBeUndefined();

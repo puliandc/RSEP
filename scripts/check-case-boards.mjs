@@ -253,7 +253,8 @@ function prove(level, board, caseId, requireClue = false) {
         clueCosts = new Map(tiles.map(p => [cell(p), p.cost]));
         clueCosts.set(cell(level.evidence), 0);
     }
-    const tries = requireClue ? 16 : 8;
+    // 只为寻找可复算的见证路线增加候选骰序。独立抽样仍使用原种子和重试上限。
+    const tries = 48;
     for (let n = 1; n <= tries; n++) {
         const route = trial(level, board, stats, seed + 2654435761 * n, 6, clueCosts);
         if (route) {

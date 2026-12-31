@@ -257,6 +257,11 @@ describe('只剩一道行时仍有斩后生路', () => {
             checkpoint: { hp: 1, rerollUsed: false }, rewardVideoAvailable: true
         });
         state.player.hp = 1;
+        if (caseId === 13) {
+            // 入口对纸人的斜线被墙挡住，走到墙右侧才能原地连斩。
+            Object.assign(state.player, { x: 5, y: 4 });
+            state.monsters[0].x = 1;
+        }
         rules.autoAssignDice();
         const plan = rules.diceComparison;
         expect(plan.primaryLoss).toBe(1);

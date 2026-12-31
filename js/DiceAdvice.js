@@ -197,7 +197,7 @@ function approachAndRetreat(system, { strikes, at }, guard) {
 }
 
 // 仅补充玩家主动切换的攻势。末妖还剩一剑，本轮仍损 2，至少留 3 点道行。
-// 妖物不动时，退到两格之间，下轮最小轻功也能回掩体，破防则可进身斩杀。
+// 绕墙追击会改变下回合的退路。按敌人落点确认最小轻功仍能回到掩体。
 function withHalfRetreat(system, { moves, at }, first, strike) {
     const { state, plannedLanding } = system;
     const { player, turn } = state;
@@ -219,9 +219,12 @@ function withHalfRetreat(system, { moves, at }, first, strike) {
         if (cost > left || path.length !== 1) continue;
         if (!moves.some(m => m.x === x && m.y === y && m.cost <= minimum && m.path.length === 1)) continue;
         const response = at({ x, y });
-        if (response.stationary && response.totalAttack === strike.incoming) {
-            return { ...strike, retreat: { x, y, cost, halfRetreat: true } };
+        if (response.totalAttack !== strike.incoming) continue;
+        if (!response.stationary) {
+            const next = afterApproach(system, { x, y, cost }, false, strike);
+            if (next.isBlocked(player.x, player.y, { x, y }) || next.calculateThreatPreview(1, player).totalAttack) continue;
         }
+        return { ...strike, retreat: { x, y, cost, halfRetreat: true } };
     }
     return strike;
 }

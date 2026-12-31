@@ -27,7 +27,7 @@ function play(state, dice, steps, slots = ['footwork', 'subjugation', 'goldenBel
 }
 
 // 正式地图首轮挨 15 点合击，护体 3，剩 1 道行。妖物落点和余血均取自实际结算。
-function cornered(level, extra = {}, steps = null) {
+function cornered(level, extra = {}) {
     const state = new GameState();
     const map = LevelData[level - 1];
     Object.assign(state, {
@@ -38,8 +38,7 @@ function cornered(level, extra = {}, steps = null) {
         class: 'swordMaster', baseSpeed: 1, baseAttack: 1, baseDefense: 1, baseRange: 2
     }, extra);
     const rules = state.turnSystem = new TurnSystem(state);
-    if (steps) play(state, [6, 6, 2], steps);
-    else if (level === 6) play(state, [1, 2, 2], ['m3', [4, 5]]);
+    if (level === 6) play(state, [1, 2, 2], ['m3', [4, 5]]);
     else play(state, [6, 6, 2], [[5, 4], 'm2', [3, 5], 'm3']);
     expect(state.player.hp).toBe(1);
     state.phase = 'energy';
@@ -74,12 +73,19 @@ it('第六层两剑可斩，但不能再退到唯一的安全格', () => {
 });
 
 it('第六层连斩两妖要八点轻功，差一点走不到，多一点能免伤', () => {
-    const steps = ['m3', 'm3', [5, 4], 'm2'];
-    const short = cornered(6, { baseAttack: 3 }, steps);
-    const enough = cornered(6, { baseAttack: 3, baseSpeed: 2 }, steps);
+    function crossfire(baseSpeed) {
+        const state = cornered(6, { baseAttack: 3, baseSpeed });
+        // 同一地图的残局，两只残血飞头分处石壁两侧。
+        const foes = [[4, 0, 3], [0, 0, 2], [3, 2, 1]];
+        foes.forEach(([x, y, hp], i) => Object.assign(state.monsters[i], { x, y, hp }));
+        state.turnSystem.updateMonsterIntents();
+        return state;
+    }
+    const short = crossfire(1);
+    const enough = crossfire(2);
     expect(rewardAdvice(short, 'reroll').hopeless).toBe(true);
     expect(rewardAdvice(enough, 'reroll').hopeless).toBe(false);
-    play(enough, [6, 6, 6], [[5, 5], 'm3', [5, 2], 'm2', 'm2']);
+    play(enough, [6, 6, 6], [[3, 4], 'm3', [2, 2], 'm2', 'm2']);
     expect(enough.phase).toBe('rolling');
     expect(enough.player.hp).toBe(1);
 });

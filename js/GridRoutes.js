@@ -57,3 +57,39 @@ export function reachable(state, origin, budget, { pass = false, avoid, trace = 
     }
     return result;
 }
+
+// 两端互换时，按双方各自为起点时经过的全部格子检查石壁。
+export function firstBlockingWall(grid, walls, x0, y0, x1, y1) {
+    // 视线每次走一整格。缺失或带小数的终点永远不可能到达。
+    if (!grid || !Number.isInteger(x0) || !Number.isInteger(y0) || !Number.isInteger(x1) || !Number.isInteger(y1)
+        || x0 < 0 || x0 >= grid.cols || x1 < 0 || x1 >= grid.cols
+        || y0 < 0 || y0 >= grid.rows || y1 < 0 || y1 >= grid.rows) return undefined;
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const sx = (x0 < x1) ? 1 : -1;
+    const sy = (y0 < y1) ? 1 : -1;
+    let err = dx - dy;
+
+    let x = x0;
+    let y = y0;
+
+    while (true) {
+        if (x === x1 && y === y1) break;
+
+        if (x !== x0 || y !== y0) {
+            const wall = walls.find(w => w.x === x && w.y === y);
+            if (wall) return wall;
+        }
+
+        const e2 = 2 * err;
+        // 射线在下一列或下一行恰好平分两格时，反向寻线会取另一格。
+        // 先查斜侧，再按原步进查直侧。任一侧有墙即双方受阻。
+        if (e2 === -dy || e2 === dx) {
+            const other = walls.find(w => w.x === x + sx && w.y === y + sy);
+            if (other) return other;
+        }
+        if (e2 > -dy) { err -= dy; x += sx; }
+        if (e2 < dx) { err += dx; y += sy; }
+    }
+    return null;
+}

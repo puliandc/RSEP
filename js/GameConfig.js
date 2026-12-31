@@ -135,6 +135,12 @@ export const GameConfig = {
         SHIELD: '#132c48',
         SHIELD_RIM: '#a6d9ff',
         SHIELD_TEXT: '#f1fbff',
+        SIGHT_LIGHT: 'rgba(255, 221, 145, 0.055)',
+        SIGHT_DARK: 'rgba(7, 12, 30, 0.62)',
+        SIGHT_HATCH: 'rgba(171, 185, 218, 0.24)',
+        SIGHT_INK: '#141829',
+        SIGHT_EDGE: '#c0cbe3',
+        SIGHT_WALL: '#d7e1f4',
         SELECTED: '#b06be3',           // 紫气选中
         HOVER: 'rgba(223,177,91,0.28)',
 
@@ -199,6 +205,9 @@ export const GameConfig = {
         GAME_OVER: '魂困画中',
         VICTORY: '破画而出',
         PREDICT_DAMAGE: '预伤',
+        SIGHT_BLOCKED: '隔墙无法互攻，换个位置再试',
+        SIGHT_FLANK: '它会绕墙，从虚影处出手',
+        FLANK_DAMAGE: '会绕墙出手',
         ATTRIBUTES: { baseSpeed: '轻功', baseAttack: '降伏', baseDefense: '护体', baseRange: '射程' },
         FEEDBACK: {
             master: ['游戏声音', '静音时保留下面的选择'],
@@ -212,6 +221,11 @@ export const GameConfig = {
             AGAIN: '再练一次',
             VICTORY: '初战告捷',
             NOTICE: '三回合练习 · 固定骰面 · 随时可退',
+            SIGHT: {
+                blocked: '虚线阴影表示隔墙，双方都打不到',
+                clear: '视线通了，蝎子也进了 2 格射程',
+                counter: '它会绕过石墙，从虚影处反击'
+            },
             ASSIGN: [
                 {
                     name: '护体',

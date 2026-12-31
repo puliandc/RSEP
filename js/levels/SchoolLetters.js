@@ -5,7 +5,7 @@ export const returningPairs = [
         id: 13, name: '分流', question: '同样先斩龙，第二轮的六该给谁？',
         floor: 1, hp: 3,
         playerStart: { x: 2, y: 5 },
-        walls: [{ x: 2, y: 0 }, { x: 3, y: 1 }, { x: 5, y: 5 }, { x: 2, y: 4 }],
+        walls: [{ x: 2, y: 0 }, { x: 3, y: 1 }, { x: 5, y: 5 }, { x: 2, y: 3 }],
         rolls: [[5, 3, 1], [6, 2, 3], [1, 1, 4]], rerolls: [[2, 4, 4], [6, 2, 2], [6, 1, 2]],
         monsters: [['mandrill', 0, 4, 1], ['giantScorpion', 1, 0, 1], ['dragon', 4, 2, 1]],
         routes: {
@@ -15,8 +15,8 @@ export const returningPairs = [
                 lesson: '多留一点道行，六就能用来破甲。',
                 solution: [
                     { skill: true, dice: [4, 4, 2, 0], steps: [{ x: 4, y: 4 }, { attack: 'm3' }] },
-                    { skill: false, dice: [2, 6, 3, 0], steps: [{ x: 3, y: 5 }, { attack: 'm1' }] },
-                    { skill: false, dice: [1, 4, 1, 0], steps: [{ x: 3, y: 4 }, { attack: 'm2' }] }
+                    { skill: false, dice: [2, 6, 3, 0], steps: [{ x: 3, y: 4 }, { attack: 'm1' }] },
+                    { skill: false, dice: [1, 4, 1, 0], steps: [{ x: 3, y: 3 }, { attack: 'm2' }] }
                 ]
             },
             xingtianWarrior: {
@@ -67,18 +67,18 @@ export const returningPairs = [
         id: 15, name: '分一盏', question: '灯魅和白狐，哪轮能各刺一剑？',
         floor: 1, hp: 5,
         playerStart: { x: 0, y: 4 },
-        walls: [{ x: 1, y: 4 }, { x: 1, y: 3 }, { x: 0, y: 1 }, { x: 2, y: 5 }, { x: 1, y: 2 }, { x: 4, y: 1 }, { x: 4, y: 0 }],
+        walls: [{ x: 1, y: 4 }, { x: 1, y: 3 }, { x: 0, y: 1 }, { x: 1, y: 2 }, { x: 4, y: 1 }, { x: 4, y: 0 }],
         rolls: [[3, 4, 3], [4, 6, 4], [2, 3, 3]],
         monsters: [['guardian', 1, 5, 1], ['lantern', 0, 0, 1], ['fox', 5, 5, 2]],
         routes: {
             swordMaster: {
-                hints: ['斩石将后往上走，先别蓄势', '蓄势刺狐，把六留给护体', '上走两格，金骰够刺灯魅和白狐'],
+                hints: ['斩石将后走进它的格子，先别蓄势', '沿墙绕上去刺狐，蓄势留六给护体', '上走一格，金骰够刺灯魅和白狐'],
                 voice: '灯借一宿。明儿还你两盏。',
                 lesson: '让六先护身，下一轮再换成两剑。',
                 solution: [
-                    { skill: false, dice: [3, 4, 3, 0], steps: [{ attack: 'm1' }, { x: 0, y: 3 }] },
-                    { skill: true, dice: [4, 4, 6, 0], steps: [{ x: 0, y: 5 }, { attack: 'm3' }] },
-                    { skill: false, dice: [3, 6, 3, 0], steps: [{ x: 0, y: 3 }, { attack: 'm2' }, { attack: 'm3' }] }
+                    { skill: false, dice: [3, 4, 3, 0], steps: [{ attack: 'm1' }, { x: 1, y: 5 }] },
+                    { skill: true, dice: [4, 4, 6, 0], steps: [{ x: 2, y: 3 }, { attack: 'm3' }] },
+                    { skill: false, dice: [3, 6, 3, 0], steps: [{ x: 2, y: 2 }, { attack: 'm2' }, { attack: 'm3' }] }
                 ]
             },
             maoshanDaoist: {
@@ -98,7 +98,7 @@ export const returningPairs = [
         id: 16, name: '倒着写', question: '合击十一，怎样留住最后一点道行？',
         floor: 1, hp: 3,
         playerStart: { x: 1, y: 5 },
-        walls: [{ x: 4, y: 3 }, { x: 2, y: 5 }, { x: 5, y: 1 }, { x: 3, y: 4 }, { x: 5, y: 5 }, { x: 0, y: 3 }],
+        walls: [{ x: 4, y: 3 }, { x: 2, y: 5 }, { x: 5, y: 1 }, { x: 3, y: 4 }, { x: 5, y: 5 }],
         rolls: [[4, 1, 3], [1, 5, 1], [6, 2, 3]], rerolls: [[3, 2, 5], [4, 1, 3], [3, 2, 3]],
         monsters: [['flyingHead', 0, 1, 1], ['dragon', 3, 2, 1], ['guardian', 2, 1, 1]],
         routes: {
@@ -231,12 +231,12 @@ export const returningPairs = [
         monsters: [['dragon', 1, 1, 1], ['lantern', 4, 0, 1], ['fox', 3, 1, 3]],
         routes: {
             maoshanDaoist: {
-                hints: ['墙挡龙，符箓却能打到灯魅和白狐', '想先斩龙，可从墙左侧绕上去', '白狐防四，三点骰只够刺一剑', '四给降伏，足够斩龙也够斩狐'],
+                hints: ['墙挡龙，符箓却能打到灯魅和白狐', '龙已绕过墙角，原地就能斩它', '白狐防四，三点骰只够刺一剑', '四给降伏，足够斩龙也够斩狐'],
                 voice: '我把信贴墙上，等风来揭。',
-                lesson: '符箓射得远，墙后的龙仍得绕过去打。',
+                lesson: '符箓穿不过墙，等龙绕过来再打。',
                 solution: [
                     { skill: false, dice: [0, 6, 3, 2], steps: [{ attack: 'm2' }, { attack: 'm3' }] },
-                    { skill: false, dice: [5, 4, 3, 0], steps: [{ x: 0, y: 2 }, { attack: 'm1' }] },
+                    { skill: false, dice: [5, 4, 3, 0], steps: [{ attack: 'm1' }] },
                     { skill: false, dice: [3, 3, 2, 0], steps: [{ attack: 'm3' }] },
                     { skill: false, dice: [1, 4, 3, 0], steps: [{ attack: 'm3' }] }
                 ]
@@ -259,19 +259,19 @@ export const returningPairs = [
         id: 21, name: '两头等', question: '斩了石将，往左躲还是往右退？',
         floor: 1, hp: 3,
         playerStart: { x: 3, y: 5 },
-        walls: [{ x: 5, y: 0 }, { x: 0, y: 4 }, { x: 0, y: 5 }, { x: 1, y: 4 }, { x: 5, y: 3 }, { x: 5, y: 1 }, { x: 2, y: 2 }],
+        walls: [{ x: 5, y: 0 }, { x: 0, y: 4 }, { x: 0, y: 5 }, { x: 1, y: 4 }, { x: 5, y: 3 }, { x: 5, y: 1 }, { x: 2, y: 2 }, { x: 2, y: 1 }],
         rolls: [[3, 3, 1], [1, 5, 4], [6, 1, 3], [3, 3, 2]], rerolls: [[1, 6, 3], [4, 6, 5], [1, 6, 2], [1, 1, 2]],
         monsters: [['guardian', 4, 4, 1], ['mandrill', 0, 2, 1], ['giantScorpion', 0, 1, 2]],
         routes: {
             geomancer: {
-                hints: ['重投破甲，左走两格避开合击', '右挪一步刺蝎，护体五刚好免伤', '六配降伏，向上追山魈两格', '巨蝎退到角落，斜追一步就够'],
+                hints: ['重投破甲，左走一格留两点道行', '向上一步刺蝎，五给护体', '六配降伏，斩山魈后退到墙后', '向右上斜追一步，再刺巨蝎'],
                 voice: '我在左边等。那头归你。',
-                lesson: '护体只有二，退到墙后也能免伤。',
+                lesson: '斩了山魈退到墙后，护体二也能免伤。',
                 solution: [
-                    { skill: true, dice: [3, 6, 1, 0], steps: [{ attack: 'm1' }, { x: 1, y: 5 }] },
-                    { skill: false, dice: [1, 5, 4, 0], steps: [{ x: 2, y: 5 }, { attack: 'm3' }] },
-                    { skill: false, dice: [3, 6, 1, 0], steps: [{ x: 2, y: 3 }, { attack: 'm2' }] },
-                    { skill: false, dice: [3, 3, 2, 0], steps: [{ x: 1, y: 2 }, { attack: 'm3' }] }
+                    { skill: true, dice: [1, 6, 3, 0], steps: [{ attack: 'm1' }, { x: 2, y: 5 }] },
+                    { skill: false, dice: [1, 4, 5, 0], steps: [{ x: 2, y: 4 }, { attack: 'm3' }] },
+                    { skill: false, dice: [3, 6, 1, 0], steps: [{ attack: 'm2' }, { x: 1, y: 5 }] },
+                    { skill: false, dice: [3, 3, 2, 0], steps: [{ x: 2, y: 4 }, { attack: 'm3' }] }
                 ]
             },
             xingtianWarrior: {
@@ -294,14 +294,14 @@ export const returningPairs = [
         playerStart: { x: 2, y: 4 },
         walls: [{ x: 5, y: 0 }, { x: 3, y: 3 }, { x: 5, y: 1 }, { x: 3, y: 2 }],
         rolls: [[6, 2, 4], [4, 3, 5], [3, 4, 3], [3, 4, 6]],
-        monsters: [['dragon', 2, 2, 1], ['mandrill', 2, 1, 2], ['guardian', 4, 4, 1]],
+        monsters: [['dragon', 1, 1, 1], ['mandrill', 2, 1, 2], ['guardian', 4, 4, 1]],
         routes: {
             swordMaster: {
-                hints: ['试试先斩龙退一步，暂不蓄势', '若还没蓄势，五配护体能留六', '若这轮用金骰，刺魈后向右退', '从墙右折回两格，再刺山魈'],
+                hints: ['向上斩龙再退两格，暂不蓄势', '若还没蓄势，五配护体能留六', '若这轮用金骰，刺魈后向右退', '从墙右折回两格，再刺山魈'],
                 voice: '有封信在脚下，我一步也不敢挪。',
-                lesson: '六点先护身，次轮蓄势，还能原地破局。',
+                lesson: '若用六点护身，只走一步就能连打四轮。',
                 solution: [
-                    { skill: false, dice: [6, 4, 2, 0], steps: [{ attack: 'm1' }, { x: 2, y: 5 }] },
+                    { skill: false, dice: [6, 4, 2, 0], steps: [{ x: 2, y: 3 }, { attack: 'm1' }, { x: 2, y: 5 }] },
                     { skill: true, dice: [3, 4, 5, 0], steps: [{ attack: 'm3' }, { x: 2, y: 4 }] },
                     { skill: false, dice: [4, 6, 3, 0], steps: [{ attack: 'm2' }, { x: 4, y: 4 }] },
                     { skill: false, dice: [3, 6, 4, 0], steps: [{ x: 2, y: 4 }, { attack: 'm2' }] }
@@ -358,7 +358,7 @@ export const returningPairs = [
         id: 24, name: '收信人', question: '蓄势和重投，谁能更早斩山魈？',
         floor: 1, hp: 5,
         playerStart: { x: 2, y: 5 },
-        walls: [{ x: 1, y: 4 }, { x: 1, y: 1 }, { x: 4, y: 2 }, { x: 3, y: 1 }],
+        walls: [{ x: 1, y: 1 }, { x: 4, y: 2 }, { x: 3, y: 1 }],
         rolls: [[4, 6, 1], [3, 4, 2], [2, 4, 4], [3, 2, 2]], rerolls: [[2, 6, 2], [3, 2, 1], [3, 6, 5], [2, 6, 1]],
         monsters: [['dragon', 0, 4, 2], ['flyingHead', 2, 1, 1], ['mandrill', 1, 0, 1]],
         routes: {

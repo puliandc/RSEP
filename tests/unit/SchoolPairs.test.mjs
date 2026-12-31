@@ -105,3 +105,30 @@ it('退一步两派第二轮出剑后都能挪到下沿免伤，原地收剑则�
         expect(replaySchoolPair(trial, [first, second]).phase).toBe('school_lost');
     }
 });
+
+it('过墙首轮符箓不能穿墙，神龙绕到眼前后可原地出剑', () => {
+    const trial = newSchoolTrial('maoshanDaoist', 20);
+    const [first, second] = trial.solution;
+    const before = replaySchoolPair(trial, []);
+    const dragon = before.monsters[0];
+    expect(before.turnSystem.hasLineOfSight(before.player.x, before.player.y, dragon.x, dragon.y)).toBe(false);
+    const after = replaySchoolPair(trial, [first]);
+    expect(after.monsters[0]).toMatchObject({ x: 2, y: 3 });
+    expect(second.steps).toEqual([{ attack: dragon.id }]);
+    expect(replaySchoolPair(trial, [first, second]).monsters[0].hp).toBe(0);
+});
+
+it('两头等首轮同一手骰分左右，堪舆第三轮斩魈后必须退到墙后', () => {
+    const trial = newSchoolTrial('geomancer', 21);
+    const warrior = newSchoolTrial('xingtianWarrior', 21);
+    const [first, second, third] = trial.solution;
+    expect(first.dice).toEqual(warrior.solution[0].dice);
+    expect(replaySchoolPair(trial, [first]).player).toMatchObject({ x: 2, hp: 2 });
+    expect(replaySchoolPair(warrior, [warrior.solution[0]]).player).toMatchObject({ x: 4, hp: 1 });
+    const safe = replaySchoolPair(trial, [first, second, third]);
+    const scorpion = safe.monsters[2];
+    expect(safe.player.hp).toBe(1);
+    expect(safe.turnSystem.hasLineOfSight(scorpion.x, scorpion.y, safe.player.x, safe.player.y)).toBe(false);
+    third.steps.pop();
+    expect(replaySchoolPair(trial, [first, second, third]).phase).toBe('school_lost');
+});

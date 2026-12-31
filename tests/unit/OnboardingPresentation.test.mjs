@@ -71,7 +71,7 @@ it('尚有骰子未放时，即便可以出剑也保留盾牌数值，血条不�
     state.phase = 'energy';
     state.energyDice = [{ value: 4, assignedTo: null }];
     const monster = { id: 'm1', hp: 2, maxHp: 2, defense: 4 };
-    const draw = () => Renderer.prototype.drawMonsterStatus.call({ state, ctx }, monster, 75, 180, 1, false);
+    const draw = () => Renderer.prototype.drawMonsterStatus.call({ state, ctx }, monster, 75, 180, 1);
     draw();
     expect(text).toEqual([['4', GameConfig.COLORS.SHIELD_TEXT]]);
     state.energyDice[0].assignedTo = 'subjugation';
@@ -79,25 +79,30 @@ it('尚有骰子未放时，即便可以出剑也保留盾牌数值，血条不�
     expect(text.at(-1)[0]).toBe('×1');
 });
 
-it('只在检视射程内、确实隔墙的目标时解释遮挡，超出射程不误报', () => {
+it('从预演格可见而从当前格隔墙，检视也只留盾牌，实际换位后才亮出剑标记', () => {
     const state = new GameState();
     state.turnSystem = new TurnSystem(state);
-    state.phase = 'energy';
+    state.phase = 'adventurer';
     Object.assign(state.player, { x: 0, y: 5 });
     state.turn.range = 2;
+    state.turn.subjugationRemaining = 4;
     state.walls = [{ x: 1, y: 5 }];
     state.monsters = [{ id: 'm1', type: 'giantScorpion', x: 2, y: 5, hp: 2, defense: 4 }];
+    state.turnSystem.plannedLanding = { x: 2, y: 4 };
     const { ctx, text } = record();
     const draw = () => {
         text.length = 0;
         Renderer.prototype.drawMonsters.call({ state, ctx, drawMonsterStatus: Renderer.prototype.drawMonsterStatus });
         return text.map(([label]) => label);
     };
-    expect(draw()).not.toContain('遮挡');
+    expect(draw()).toEqual(['妖', '4']);
     Object.assign(state.ui, { inspectedMonsterId: 'm1', inspectionUntil: Date.now() + 2600 });
-    expect(draw()).toContain('遮挡');
-    state.monsters[0].x = 3;
-    expect(draw()).not.toContain('遮挡');
+    expect(draw()).toEqual(['妖', '4']);
+    Object.assign(state.player, state.turnSystem.plannedLanding);
+    state.turnSystem.plannedLanding = null;
+    expect(draw()).toEqual(['妖', '×1']);
+    state.monsters[0].x = 5;
+    expect(draw()).toEqual(['妖', '4']);
 });
 
 it('固定射程灰字，能收骰的射程保留原色，当前目标的放骰提示用亮金色', () => {

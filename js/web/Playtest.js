@@ -75,20 +75,29 @@ function hillScene(game, retreat) {
 }
 
 // 第二层中段，保留真实的敌方数值和结算。左右各一剑后有余力走两格，也可直接结束看战败演出。
-function battleScene(game) {
+function battleScene(game, shadow = false) {
     const { gameState: state, turnSystem } = game;
     state.resetForNewRun();
     Object.assign(state.player, {
         class: 'swordMaster', baseSpeed: 1, baseAttack: 2, baseDefense: 1, baseRange: 2, hp: 3
     });
     game.enterFloor({ ...captureFloor(state, 2), upgraded: 'baseAttack' });
-    place(state.player, { x: 2, y: 5 });
     state.player.hp = 1;
-    place(state.monsters[0], { x: 0, y: 5 });
-    place(state.monsters[1], { x: 4, y: 5 });
+    if (shadow) {
+        // 枯骨林墙角。飞头原地看不见主角，向右一步才能攻击。
+        place(state.player, { x: 2, y: 2 });
+        place(state.monsters[0], { x: 0, y: 1 });
+        state.monsters[0].hp = 1;
+        state.monsters[1].hp = 0;
+        state.stats.monstersSlain = 1;
+    } else {
+        place(state.player, { x: 2, y: 5 });
+        place(state.monsters[0], { x: 0, y: 5 });
+        place(state.monsters[1], { x: 4, y: 5 });
+    }
     state.ui.chapterBannerUntil = 0;
     state.stats.diceRolled = 0;
-    turnSystem.rollEnergyDice(false, [6, 5, 1]);
+    turnSystem.rollEnergyDice(false, shadow ? [1, 1, 4] : [6, 5, 1]);
     ['footwork', 'subjugation', 'goldenBell'].forEach((slot, i) => { state.energyDice[i].assignedTo = slot; });
     turnSystem.recomputeAllocations();
     turnSystem.updateMonsterIntents();
@@ -113,6 +122,7 @@ function questionScene(game, id, target) {
 export function openPlaytest(game, query) {
     const state = game.gameState;
     if (!state.debug || game.isWeChatGame || state.phase !== 'title') return;
+    if (query.get('shadow') === '1') return battleScene(game, true);
     if (query.get('battle') === '1') return battleScene(game);
     if (query.get('practice') === '1') return game.startPractice();
     const page = Number(query.get('album'));

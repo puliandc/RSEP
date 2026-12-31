@@ -44,6 +44,7 @@ function frameCorners(ctx, rect, pad) {
 export function drawPracticeFocus(renderer, next) {
     const { ctx, state } = renderer;
     if (!next || inspectionTarget(state)) return;
+    if (next.inline) return drawGuideFocus(renderer, next);
     // 只在棋盘与骰盘之间叠放一张教学浮窗。后两轮留出右侧试配按钮。
     const { skillButton: slot, autoAssignBtn: auto } = state.ui.layout;
     const width = (autoAssignVisible(state) ? auto.x - 12 : auto.x + auto.w) - slot.x;

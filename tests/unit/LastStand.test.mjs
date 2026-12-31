@@ -67,7 +67,7 @@ it('同配均免伤时，按龙移位后的下轮生路建议靠墙，保留原�
         assert.deepEqual(slots.map(slot => state.energyDice.find(d => d.assignedTo === slot).value), [1, 2, 4]);
         expect(rules.diceComparison).toMatchObject({
             primaryIntent: 'guard', primaryLoss: 0, primaryLanding: { x: 5, y: 4, cost: 2 },
-            alternateIntent: 'strike', alternateLoss: 1, saferLanding: { before: 4, after: 3 }
+            alternateIntent: 'strike', alternateLoss: 1, saferLanding: { before: 4, after: 1 }
         });
         assert.deepEqual(state.monsters, before);
         assert.equal(state.player.x, 4);
@@ -82,7 +82,7 @@ it('同配均免伤时，按龙移位后的下轮生路建议靠墙，保留原�
         assert.equal(rules.calculateThreatPreview().predictedDamage, 0);
         assert.ok(rules.executeEndTurn());
         expect(state.monsters[1]).toMatchObject({ x: follow ? 0 : 2, y: 3 });
-        assert.equal(countSurvival(rules), follow ? 208 : 189);
+        assert.equal(countSurvival(rules), follow ? 216 : 189);
     }
 });
 
@@ -179,11 +179,11 @@ it('主卷预算默认保留旧策略，选项独立启用，异闻不套用主�
     const both = { ...safer, firstShrineAttack: true };
     const original = campaignSamples(LevelData, 0, 16);
     assert.deepEqual(original[4], { stopped: 12 });
-    assert.deepEqual(original[15], { stopped: 11 });
+    assert.deepEqual(original[6], { stopped: 12 });
     const changed = campaignSamples(LevelData, 0, 20, both);
-    assert.deepEqual(changed[4], { turns: 167 });
-    assert.ok(changed[15].turns > 0);
-    assert.deepEqual(changed[19], { turns: 131 });
+    assert.deepEqual(changed[4], { stopped: 12 });
+    assert.deepEqual(changed[6], { turns: 98 });
+    assert.deepEqual(changed[9], { turns: 103 });
     assert.deepEqual(campaignSamples(LevelData, 0, 5, safer)[4], changed[4]);
     assert.deepEqual(campaignSamples(LevelData, 1, 1, both), campaignSamples(LevelData, 1, 1));
 }, 15000);
